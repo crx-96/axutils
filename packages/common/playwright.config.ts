@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "@playwright/test";
 
 const baseURL = process.env.AXUTILS_BROWSER_URL;
@@ -5,6 +6,9 @@ const outputDir = process.env.AXUTILS_BROWSER_OUTPUT_DIR;
 if (!baseURL || !outputDir) {
   throw new Error("请通过 pnpm test:browser 启动测试，以统一管理构建、服务器和临时产物。");
 }
+
+// 低核 CI 保持 2 worker，多核环境自动提升到 4 worker 缩短浏览器用例总时长。
+const workers = Math.min(4, Math.max(2, availableParallelism()));
 
 export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
@@ -24,5 +28,5 @@ export default defineConfig({
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
   },
-  workers: 2,
+  workers,
 });

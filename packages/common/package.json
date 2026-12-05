@@ -1,6 +1,6 @@
 {
   "name": "@axutils/common",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "axutils 的公共工具子包",
   "homepage": "https://github.com/crx-96/axutils/tree/main/packages/common#readme",
   "bugs": {
@@ -247,9 +247,9 @@
     "check:dist": "pnpm build && pnpm test:dist",
     "publint": "publint run . --pack npm",
     "test": "vitest run",
-    "test:browser": "tsc -p test-browser/tsconfig.json --noEmit && node ./scripts/test-browser.mjs",
+    "test:browser": "node ./scripts/test-browser.mjs",
     "test:consumer": "node ./scripts/test-consumer.mjs",
-    "test:dist": "node ./scripts/smoke-esm.mjs && node ./scripts/smoke-cjs.cjs && node ./scripts/smoke-umd.cjs",
+    "test:dist": "node ./scripts/test-dist.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
