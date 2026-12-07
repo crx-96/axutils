@@ -1,9 +1,10 @@
+import type { RawAxiosRequestHeaders } from "axios";
 import { serializeRequestIdentity } from "../../internal/http/request-identity.js";
 import type { ResolvedRequest } from "./types.js";
 
 /** Rx 订阅的共享身份包含最后一位订阅者离开时是否取消传输的策略。 */
 export function getDedupeKey<D>(
-  request: ResolvedRequest<D>,
+  request: ResolvedRequest<D> & { headers: RawAxiosRequestHeaders },
   transportIdentity: string | undefined,
 ): string | undefined {
   return serializeRequestIdentity(request, transportIdentity, {

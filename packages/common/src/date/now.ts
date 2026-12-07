@@ -1,5 +1,5 @@
 import type { Timezone } from "./format.js";
-import { createUtcDate, getTimezone, zonedWallDate } from "./internal.js";
+import { buildUtcDate, getTimezone, zonedWallDate } from "./internal.js";
 import type { ZonedDateTimeValue } from "./types.js";
 
 /** 获取当前时刻在目标时区的完整日历字段，用 UTC 对齐 Date 承载。 */
@@ -13,13 +13,13 @@ export const Now = {
   /** 获取目标时区的当前日期，并以 UTC 对齐 Date 返回。 */
   plainDateISO(timezone?: Timezone): Date {
     const date = currentWallDate(timezone);
-    return createUtcDate(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+    return buildUtcDate(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
   },
 
   /** 获取目标时区的当前时间（含毫秒），并以 1970-01-01 UTC 对齐 Date 返回。 */
   plainTimeISO(timezone?: Timezone): Date {
     const date = currentWallDate(timezone);
-    return createUtcDate(
+    return buildUtcDate(
       1970,
       1,
       1,

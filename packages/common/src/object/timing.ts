@@ -117,19 +117,13 @@ export const debounce = <T extends (...args: never[]) => unknown>(
 
   /** 当前待执行的 trailing 定时器；undefined 表示没有排程。 */
   let timer: Timer | undefined;
-  /** 等待期间最后一次调用的参数；执行或取消后释放。 */
-  let lastArgs: Parameters<T> | undefined;
-  /** 与最后一次参数配对的调用上下文。 */
-  let lastThis: ThisParameterType<T> | undefined;
 
-  /** 清除排程和保留的调用数据，避免取消后执行或持续引用调用方对象。 */
+  /** 清除排程并释放定时器闭包持有的调用数据，避免取消后仍执行。 */
   const cancel = (): void => {
     if (timer !== undefined) {
       clearTimeout(timer);
+      timer = undefined;
     }
-    timer = undefined;
-    lastArgs = undefined;
-    lastThis = undefined;
   };
 
   /** 每次调用重新计算静默等待期，只执行最新一次调用。 */
@@ -139,22 +133,11 @@ export const debounce = <T extends (...args: never[]) => unknown>(
       clearTimeout(timer);
     }
 
-    lastArgs = args;
-    lastThis = this;
-    // 替换为完整的等待期，到期时使用本轮保存的数据执行。
+    // 替换为完整的等待期，到期时使用本轮闭包捕获的上下文与参数执行。
     timer = setTimeout(() => {
       // 执行用户回调前释放当前排程状态，使回调内重入可以独立安排下一次调用。
       timer = undefined;
-      /** 本轮静默期结束时待执行的参数快照。 */
-      const callArgs = lastArgs;
-      /** 与本轮参数配对的调用上下文。 */
-      const callThis = lastThis;
-      lastArgs = undefined;
-      lastThis = undefined;
-
-      if (callArgs !== undefined) {
-        Reflect.apply(fn, callThis, callArgs);
-      }
+      Reflect.apply(fn, this, args);
     }, wait);
   } as DebouncedFunction<T>;
 
@@ -176,24 +159,17 @@ export const throttle = <T extends (...args: never[]) => unknown>(
   // 创建包装器之前统一检查回调与平台延迟范围。
   validateTimingArguments(fn, wait);
 
-  /** 当前 trailing 定时器；undefined 表示没有排队任务。 */
+  /** 当前 trailing 定时器；与 pending 同为非空或同为 undefined。 */
   let timer: Timer | undefined;
   /** 是否已经执行过 leading，用于保证第一次调用立即执行。 */
   let hasInvoked = false;
   /** 上一次实际执行回调的时间，单位为毫秒。 */
   let lastInvokeTime = 0;
-  /** 等待期间最新一次调用的参数；undefined 表示没有待执行调用。 */
-  let lastArgs: Parameters<T> | undefined;
-  /** 与待执行参数配对的调用上下文。 */
-  let lastThis: ThisParameterType<T> | undefined;
-  /** 定时器触发后的处理函数，在包装器返回之前完成初始化。 */
-  let runTrailing: () => void;
+  /** 等待期间最新一次调用的上下文与参数；undefined 表示没有待执行调用。 */
+  let pending: { args: Parameters<T>; thisArg: ThisParameterType<T> } | undefined;
 
   /** 记录本轮执行时间并使用原上下文执行回调，返回同步结果。 */
-  const invoke = (
-    thisArg: ThisParameterType<T> | undefined,
-    args: Parameters<T>,
-  ): ReturnType<T> => {
+  const invoke = (thisArg: ThisParameterType<T>, args: Parameters<T>): ReturnType<T> => {
     // 先更新状态再调用用户函数，保证用户函数重入调用 throttle 时仍处于当前节流周期。
     hasInvoked = true;
     lastInvokeTime = readActionTime();
@@ -203,44 +179,24 @@ export const throttle = <T extends (...args: never[]) => unknown>(
   // 降级到墙钟时，回拨不能让 trailing 的等待时间超过一个周期。
   const elapsedSinceInvoke = (): number => Math.max(readActionTime() - lastInvokeTime, 0);
 
-  /** 在剩余毫秒数后执行 trailing，由 cancel 或定时器触发路径负责清理句柄。 */
-  const scheduleTrailing = (delay: number): void => {
-    timer = setTimeout(runTrailing, delay);
-  };
-
-  /** 执行本轮等待中的调用，并保留用户回调重入产生的下一轮排程。 */
-  runTrailing = (): void => {
-    // 定时器已触发，先取消排队标记；没有等待中的参数时无需调用用户函数。
+  /** 执行本轮等待中的调用，并在调用前清空当前队列，允许重入调用重新排程。 */
+  const runTrailing = (): void => {
+    // 提取并清空本轮数据，避免用户回调的重入调用覆盖或被本轮清理。
+    const call = pending as { args: Parameters<T>; thisArg: ThisParameterType<T> };
     timer = undefined;
-    if (lastArgs === undefined) {
-      return;
-    }
-
-    // 提取并清空本轮数据，避免用户回调的重入调用被本轮清理覆盖。
-    /** 本轮待执行的参数快照。 */
-    const callArgs = lastArgs;
-    /** 与本轮参数配对的调用上下文。 */
-    const callThis = lastThis;
-    lastArgs = undefined;
-    lastThis = undefined;
-    invoke(callThis, callArgs);
-
-    // 用户回调可能重入并产生下一次待执行调用；此时继续从新的周期排程，避免丢失调用。
-    if (lastArgs !== undefined && timer === undefined) {
-      scheduleTrailing(Math.max(wait - elapsedSinceInvoke(), 0));
-    }
+    pending = undefined;
+    invoke(call.thisArg, call.args);
   };
 
   /** 清除 trailing 排程及保存的调用信息，同时恢复首次立即执行的状态。 */
   const cancel = (): void => {
     if (timer !== undefined) {
       clearTimeout(timer);
+      timer = undefined;
     }
-    timer = undefined;
     hasInvoked = false;
     lastInvokeTime = 0;
-    lastArgs = undefined;
-    lastThis = undefined;
+    pending = undefined;
   };
 
   /** 同步执行可放行的 leading，否则合并到唯一的 trailing 排程。 */
@@ -252,31 +208,14 @@ export const throttle = <T extends (...args: never[]) => unknown>(
 
     // 如果 trailing timer 仍在排队，说明上一周期尚未完成；边界调用只更新待执行参数，
     // 不能清除 timer 后同步执行，否则 timer 注册顺序会导致 pending 调用被意外跳过。
-    /** 仅首次或间隔已满足且没有 trailing 排队时，允许同步执行。 */
-    const shouldInvokeLeading = !hasInvoked || (elapsed >= wait && timer === undefined);
-    if (shouldInvokeLeading) {
-      // 清空旧排程与参数后执行本次调用，后续重入数据由 invoke 之后的检查处理。
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
-      lastArgs = undefined;
-      lastThis = undefined;
-      /** 本次同步回调的返回值，待重入排程处理完成后返回调用方。 */
-      const result = invoke(this, args);
-
-      // 处理 leading 回调内部重入的情况；普通调用不会进入此分支。
-      if (lastArgs !== undefined && timer === undefined) {
-        scheduleTrailing(Math.max(wait - elapsedSinceInvoke(), 0));
-      }
-      return result;
+    if (!hasInvoked || (elapsed >= wait && timer === undefined)) {
+      return invoke(this, args);
     }
 
     // 等待期间只保留最新数据，并且最多安排一个 trailing 定时器。
-    lastArgs = args;
-    lastThis = this;
+    pending = { args, thisArg: this };
     if (timer === undefined) {
-      scheduleTrailing(Math.max(wait - elapsed, 0));
+      timer = setTimeout(runTrailing, Math.max(wait - elapsed, 0));
     }
     return undefined;
   } as ThrottledFunction<T>;

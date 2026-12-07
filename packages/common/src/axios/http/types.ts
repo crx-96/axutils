@@ -72,7 +72,7 @@ export type PromiseHttpConfigFactory = () =>
   | Promise<Partial<PromiseHttpClientConfig>>;
 
 /** 配置等待与网络请求共用的取消信号，仅依赖两个宿主都能提供的监听能力。 */
-interface PromiseHttpSignal {
+export interface PromiseHttpSignal {
   /** 是否已经中止。 */
   readonly aborted: boolean;
   /** 注册取消回调，支持一次性监听。 */

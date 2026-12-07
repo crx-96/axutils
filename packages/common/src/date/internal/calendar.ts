@@ -18,6 +18,22 @@ export interface UtcDateFields {
   millisecond: number;
 }
 
+/** 按已校验的 UTC 字段直接构造 Date；Date.UTC 对 0-99 年会加 1900，因此统一用 setUTCFullYear。 */
+export function buildUtcDate(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  millisecond = 0,
+): Date {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, millisecond);
+  return date;
+}
+
 /** 构造 UTC 对齐 Date；拒绝字段溢出而不是采用 Date 的自动进位，缺省时间为午夜。 */
 export function createUtcDate(
   year: number,
@@ -44,10 +60,7 @@ export function createUtcDate(
     invalid("日期或时间字段超出范围");
   }
 
-  // Date.UTC 对 0-99 年会自动加 1900，因此使用 setUTCFullYear 保留 ISO 年份语义。
-  const date = new Date(0);
-  date.setUTCFullYear(year, month - 1, day);
-  date.setUTCHours(hour, minute, second, millisecond);
+  const date = buildUtcDate(year, month, day, hour, minute, second, millisecond);
   if (
     !isValidDate(date) ||
     date.getUTCFullYear() !== year ||
@@ -98,13 +111,8 @@ export function dateToUtcFields(date: Date): UtcDateFields {
   };
 }
 
-/** 按前推公历计算月长，不构造下一月的 Date，避免 0–99 年重映射及时间值极限。 */
+/** 按前推公历计算月长，不构造下一月的 Date，避免 0–99 年重映射及时间值极限；调用方需保证 year 为整数且 month 在 1–12。 */
 export function daysInGregorianMonth(year: number, month: number): number {
-  assertInteger(year, "year");
-  assertInteger(month, "month");
-  if (month < 1 || month > 12) {
-    invalid("month 必须是 1 到 12 的整数");
-  }
   // 闰年规则直接用于 ISO 年份，因此 0 年按 400 年周期保留 2 月 29 日。
   if (month === 2) {
     return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
@@ -113,13 +121,14 @@ export function daysInGregorianMonth(year: number, month: number): number {
 }
 
 /** 合并年月偏移后计算目标月份；用 BigInt 避免大安全整数中间态丢位，月末夹紧到目标月最后一天。 */
-export function addYearMonths(date: Date, years = 0, months = 0): Date {
+export function addYearMonths(date: Date, years: number, months: number): Date {
   assertSafeInteger(years, "years");
   assertSafeInteger(months, "months");
-  const fields = dateToUtcFields(date);
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + 1;
+  const day = date.getUTCDate();
   // 以连续月份索引在 BigInt 下处理跨年、负偏移与大数抵消，再按欧几里得除法还原为一基月份。
-  const monthIndex =
-    BigInt(fields.year) * 12n + BigInt(fields.month - 1) + BigInt(years) * 12n + BigInt(months);
+  const monthIndex = BigInt(year) * 12n + BigInt(month - 1) + BigInt(years) * 12n + BigInt(months);
   const remainder = ((monthIndex % 12n) + 12n) % 12n;
   const targetYear = Number((monthIndex - remainder) / 12n);
   if (!Number.isSafeInteger(targetYear)) {
@@ -127,13 +136,17 @@ export function addYearMonths(date: Date, years = 0, months = 0): Date {
   }
   const targetMonth = Number(remainder) + 1;
   const lastDay = daysInGregorianMonth(targetYear, targetMonth);
-  return createUtcDate(
+  const result = buildUtcDate(
     targetYear,
     targetMonth,
-    Math.min(fields.day, lastDay),
-    fields.hour,
-    fields.minute,
-    fields.second,
-    fields.millisecond,
+    Math.min(day, lastDay),
+    date.getUTCHours(),
+    date.getUTCMinutes(),
+    date.getUTCSeconds(),
+    date.getUTCMilliseconds(),
   );
+  if (!isValidDate(result)) {
+    invalid("日期字段超出范围");
+  }
+  return result;
 }

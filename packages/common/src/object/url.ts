@@ -39,8 +39,8 @@ export type QueryObject = Record<string, string | string[]>;
 const compareByCodePoint = (left: string, right: string): number => {
   const length = Math.min(left.length, right.length);
   for (let index = 0; index < length; ) {
-    const leftPoint = left.codePointAt(index) ?? 0;
-    const rightPoint = right.codePointAt(index) ?? 0;
+    const leftPoint = left.codePointAt(index) as number;
+    const rightPoint = right.codePointAt(index) as number;
     if (leftPoint !== rightPoint) return leftPoint - rightPoint;
     index += leftPoint > 0xffff ? 2 : 1;
   }

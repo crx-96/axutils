@@ -1,5 +1,5 @@
 import { MS_PER_MINUTE } from "../constant.js";
-import { createUtcDate } from "./calendar.js";
+import { buildUtcDate, createUtcDate } from "./calendar.js";
 import { assertTimezone } from "./timezone.js";
 import { invalid } from "./validation.js";
 
@@ -90,8 +90,8 @@ export function parseDateTimeString(value: string): ParsedDateTime {
   return result;
 }
 
-/** 解析纯日期或完整日期时间文本；带时间部分时按文本偏移归一化为 UTC 后提取年月日。 */
-export function parseDateString(value: string): { day: number; month: number; year: number } {
+/** 解析纯日期或完整日期时间文本，返回 UTC 午夜 Date；带时间部分时按文本偏移归一化为 UTC 后提取年月日。 */
+export function parseDateString(value: string): Date {
   const match = /^(\d{4})([-/])(\d{2})\2(\d{2})(?:[Tt ](.*))?$/u.exec(value);
   if (!match) {
     invalid("日期字符串必须是 YYYY-MM-DD、YYYY/MM/DD 或完整 ISO 日期时间");
@@ -101,22 +101,14 @@ export function parseDateString(value: string): { day: number; month: number; ye
     const utc = dateTimeToUtcDate(
       parseDateTimeString(`${match[1]}-${match[3]}-${match[4]}T${match[5]}`),
     );
-    return {
-      day: utc.getUTCDate(),
-      month: utc.getUTCMonth() + 1,
-      year: utc.getUTCFullYear(),
-    };
+    return buildUtcDate(utc.getUTCFullYear(), utc.getUTCMonth() + 1, utc.getUTCDate());
   }
-  const year = Number(match[1]);
-  const month = Number(match[3]);
-  const day = Number(match[4]);
-  createUtcDate(year, month, day);
-  return { day, month, year };
+  return createUtcDate(Number(match[1]), Number(match[3]), Number(match[4]));
 }
 
 /** 将已解析的日期时间字段按文本偏移（缺省视为 0）归一化为 UTC Date。 */
 export function dateTimeToUtcDate(value: ParsedDateTime): Date {
-  const local = createUtcDate(
+  const local = buildUtcDate(
     value.year,
     value.month,
     value.day,

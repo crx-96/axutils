@@ -6,7 +6,7 @@ export function invalid(message = "无效的日期或时间输入"): never {
 /** 校验字段为有限整数，并返回原值供后续计算使用。 */
 export function assertInteger(value: number, name: string): number {
   // 不接受隐式数值转换，避免字符串、NaN 或小数进入日历与毫秒运算。
-  if (!Number.isInteger(value) || !Number.isFinite(value)) {
+  if (!Number.isInteger(value)) {
     invalid(`${name} 必须是有限整数`);
   }
   return value;
@@ -32,7 +32,7 @@ export function assertFinite(value: number, name: string): number {
 /** 校验绝对时间点的整数毫秒及 Date 范围；构造和运算结果使用同一边界，并将 -0 归一化为 +0。 */
 export function toEpochMilliseconds(value: number): number {
   // 保留 Instant 原有的整数校验错误文本，多个时间点入口共用同一失败通道。
-  if (!Number.isFinite(value) || !Number.isInteger(value)) {
+  if (!Number.isInteger(value)) {
     invalid("epoch 毫秒必须是有限整数");
   }
   // 有限整数仍可能超出 Date 可表示范围，不能让无效结果流入后续格式化或比较。

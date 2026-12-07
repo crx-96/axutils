@@ -145,59 +145,20 @@ export const normalizeMethod = (method: string): HttpMethod => {
   return normalized;
 };
 
-/** 请求级覆盖项在网络执行前按当前客户端的规则合并与校验。 */
+/** 请求级覆盖项在网络执行前合并已校验的客户端配置与请求快照。 */
 export function resolveRequest<D>(
   clientConfig: HttpClientConfig,
   input: HttpRequestConfig<D>,
 ): ResolvedRequest<D> {
-  const retryCount = normalizePositiveInteger(
-    input.retryCount,
-    clientConfig.retryCount,
-    "retryCount",
-  );
-  const retryDelay = normalizeNonNegativeNumber(
-    input.retryDelay,
-    clientConfig.retryDelay,
-    "retryDelay",
-  );
-  const timeout = normalizeOptionalTimeout(
-    input.timeout === undefined ? clientConfig.timeout : input.timeout,
-    "timeout",
-  );
-  const retryable = input.retryable === undefined ? clientConfig.retryable : input.retryable;
-  if (typeof retryable !== "boolean") {
-    throw new TypeError("retryable 必须是布尔值");
-  }
-  const retryNonIdempotent =
-    input.retryNonIdempotent === undefined
-      ? clientConfig.retryNonIdempotent
-      : input.retryNonIdempotent;
-  if (typeof retryNonIdempotent !== "boolean") {
-    throw new TypeError("retryNonIdempotent 必须是布尔值");
-  }
-  const dedupe = input.dedupe === undefined ? clientConfig.dedupe : input.dedupe;
-  if (typeof dedupe !== "boolean") {
-    throw new TypeError("dedupe 必须是布尔值");
-  }
-  const cancelOnNoSubscribers =
-    input.cancelOnNoSubscribers === undefined
-      ? clientConfig.cancelOnNoSubscribers
-      : input.cancelOnNoSubscribers;
-  if (typeof cancelOnNoSubscribers !== "boolean") {
-    throw new TypeError("cancelOnNoSubscribers 必须是布尔值");
-  }
-  if (input.dedupeKey !== undefined && typeof input.dedupeKey !== "string") {
-    throw new TypeError("dedupeKey 必须是字符串");
-  }
-
+  const timeout = input.timeout ?? clientConfig.timeout;
   const result: ResolvedRequest<D> = {
-    cancelOnNoSubscribers,
-    dedupe,
+    cancelOnNoSubscribers: input.cancelOnNoSubscribers ?? clientConfig.cancelOnNoSubscribers,
+    dedupe: input.dedupe ?? clientConfig.dedupe,
     method: input.method,
-    retryable,
-    retryCount,
-    retryDelay,
-    retryNonIdempotent,
+    retryable: input.retryable ?? clientConfig.retryable,
+    retryCount: input.retryCount ?? clientConfig.retryCount,
+    retryDelay: input.retryDelay ?? clientConfig.retryDelay,
+    retryNonIdempotent: input.retryNonIdempotent ?? clientConfig.retryNonIdempotent,
     url: resolveUrl(clientConfig.baseUrl, input.url),
   };
   if (input.data !== undefined) result.data = input.data;
@@ -218,9 +179,7 @@ export function validateRequestInput(input: HttpRequestConfig): void {
   if (input.retryDelay !== undefined) {
     normalizeNonNegativeNumber(input.retryDelay, 0, "retryDelay");
   }
-  if (input.timeout !== undefined) {
-    normalizeOptionalTimeout(input.timeout, "timeout");
-  }
+  normalizeOptionalTimeout(input.timeout, "timeout");
   if (input.retryable !== undefined && typeof input.retryable !== "boolean") {
     throw new TypeError("retryable 必须是布尔值");
   }

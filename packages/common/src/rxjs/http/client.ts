@@ -64,6 +64,8 @@ import type {
 
 /** 在订阅解析阶段固定传输选项，并在共享流及内部重试间复用。 */
 type TransportRequest<D> = ResolvedRequest<D> & {
+  /** 本次订阅合并后的最终请求头。 */
+  headers: RawAxiosRequestHeaders;
   /** 本次订阅在共享前确定的传输选项。 */
   transport: TransportSnapshot;
 };
@@ -78,16 +80,12 @@ interface HttpTransportResult<T> {
 
 /** 复制并规范化传输头，冻结多值数组与外层对象，避免转换回调影响共享请求。 */
 function snapshotRequestHeaders(
-  headers: RawAxiosRequestHeaders | AxiosHeaders | undefined,
+  headers: RawAxiosRequestHeaders | AxiosHeaders,
 ): HttpRequestHeaders {
   const normalized = new AxiosHeaders();
   // 逐项复制允许显式 undefined；AxiosHeaders 构造类型不接受该屏蔽值。
-  for (const name of Object.keys(headers ?? {})) {
-    normalized.set(
-      name,
-      headers instanceof AxiosHeaders ? headers.get(name) : headers?.[name],
-      true,
-    );
+  for (const name of Object.keys(headers)) {
+    normalized.set(name, headers instanceof AxiosHeaders ? headers.get(name) : headers[name], true);
   }
   normalized.normalize(true);
   return Object.freeze(
@@ -181,9 +179,7 @@ export class RxHttpClient<
   );
   constructor(options: AnyHttpClientOptions<C> = {}, configFactory?: HttpConfigFactory) {
     // 构造期只校验选项与传输能力，不执行任何业务回调或配置工厂。
-    if (typeof options !== "object" || options === null || Array.isArray(options)) {
-      throw new TypeError("HttpClientOptions 必须是对象");
-    }
+    assertObject(options, "HttpClientOptions 必须是对象");
     if (options.axiosInstance === undefined) {
       this.axiosInstance = axios;
     } else {
@@ -419,7 +415,7 @@ export class RxHttpClient<
         if (
           error.error.kind !== "config" &&
           axios.isAxiosError<unknown, unknown>(error.error.cause) &&
-          error.error.cause.config?.headers !== undefined
+          error.error.cause.config?.headers != null
         ) {
           onHeaders(snapshotRequestHeaders(error.error.cause.config.headers));
         }
@@ -430,19 +426,17 @@ export class RxHttpClient<
 
   /** 获取并缓存异步配置；并发首请求共享同一个初始化 Observable。 */
   private getConfig$(): Observable<HttpClientConfig> {
+    // 同步客户端已在构造期填充 cachedConfig，这里只处理未缓存的异步配置工厂。
     if (this.cachedConfig !== undefined) return of(this.cachedConfig);
     if (this.configLoading$ !== undefined) return this.configLoading$;
-    if (this.configFactory === undefined) {
-      this.cachedConfig = this.baseConfig;
-      return of(this.cachedConfig);
-    }
+    const configFactory = this.configFactory as HttpConfigFactory;
 
     /** 清理本轮初始化，旧订阅的 teardown 不能释放同步重订阅刚登记的配置流。 */
     const release = () => {
       if (this.configLoading$ === config$) this.configLoading$ = undefined;
     };
     const config$: Observable<HttpClientConfig> = defer(() => {
-      const result = this.configFactory?.();
+      const result = configFactory();
       if (result === undefined || typeof result.subscribe !== "function") {
         throw new TypeError("HttpConfigFactory 必须返回 Observable");
       }
@@ -474,18 +468,18 @@ export class RxHttpClient<
     clientConfig: HttpClientConfig,
     input: HttpRequestConfig<D>,
     context: HttpRequestContext<C>,
-  ): TransportRequest<D> & { headers: RawAxiosRequestHeaders } {
+  ): TransportRequest<D> {
     const request = resolveRequest(clientConfig, input);
     try {
       // 两客户端共享最终头解析，但上下文和业务回调仍属于当前订阅。
+      const transformHeaders = this.transformHeaders;
       const headers = resolveRequestHeaders(
         this.axiosInstance.defaults?.headers,
         input.headers,
         request.method,
-        (inputHeaders) =>
-          this.transformHeaders === undefined
-            ? inputHeaders
-            : this.transformHeaders(inputHeaders, context),
+        transformHeaders === undefined
+          ? undefined
+          : (inputHeaders) => transformHeaders(inputHeaders, context),
       );
       const transport = snapshotTransport(
         this.axiosInstance.defaults,

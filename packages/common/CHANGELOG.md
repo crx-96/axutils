@@ -1,5 +1,11 @@
 # @axutils/common
 
+## 3.3.0
+
+### Minor Changes
+
+- 精简 HTTP 客户端、日期时间、缓存存储与运行时校验的内部实现与状态分配，公开入口与行为契约保持不变。
+
 ## 3.2.0
 
 ### Minor Changes

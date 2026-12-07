@@ -207,7 +207,7 @@ export const bytesToBase64 = (bytes: readonly number[] | Uint8Array): string => 
 
   // 每三字节直接写入四个 ASCII 码元，末组缺失的位按零计算并用等号填充。
   for (let index = 0; index < normalizedBytes.length; index += 3) {
-    const first = normalizedBytes[index] ?? 0;
+    const first = normalizedBytes[index] as number;
     const second = normalizedBytes[index + 1];
     const third = normalizedBytes[index + 2];
     const chunk = (first << 16) | ((second ?? 0) << 8) | (third ?? 0);

@@ -43,17 +43,13 @@ export function readDuration(fields: DurationFields): DurationFields {
   return snapshot;
 }
 
-/** 将日及以下单位汇总为有限毫秒；全安全整数时用 BigInt 精确求和，非零日历年月直接报错。 */
-export function totalDurationMilliseconds(duration: DurationFields): number {
-  const fields = readDuration(duration);
-  if ((fields.years ?? 0) !== 0 || (fields.months ?? 0) !== 0) {
-    invalid("无法将 years 或 months 精确换算为毫秒");
-  }
-  const days = fields.days ?? 0;
-  const hours = fields.hours ?? 0;
-  const minutes = fields.minutes ?? 0;
-  const seconds = fields.seconds ?? 0;
-  const milliseconds = fields.milliseconds ?? 0;
+/** 按日到毫秒读取已校验容器的字段并汇总为有限整数毫秒，供已排除年月检查的加减法共用。 */
+export function sumTimeDurationMilliseconds(duration: DurationFields): number {
+  const days = durationValue(duration, "days");
+  const hours = durationValue(duration, "hours");
+  const minutes = durationValue(duration, "minutes");
+  const seconds = durationValue(duration, "seconds");
+  const milliseconds = durationValue(duration, "milliseconds");
   if (
     Number.isSafeInteger(days) &&
     Number.isSafeInteger(hours) &&
@@ -61,15 +57,14 @@ export function totalDurationMilliseconds(duration: DurationFields): number {
     Number.isSafeInteger(seconds) &&
     Number.isSafeInteger(milliseconds)
   ) {
-    // 全部为安全整数时走 BigInt 精确求和，避免中间项超 2^53 产生舍入误差。
+    // 全部为安全整数时走 BigInt 精确求和，避免中间项超 2^53 产生舍入误差；总和上限远小于 Number.MAX_VALUE 且 Number(0n) 恒为 +0。
     const total =
       BigInt(days) * BIG_MS_PER_DAY +
       BigInt(hours) * BIG_MS_PER_HOUR +
       BigInt(minutes) * BIG_MS_PER_MINUTE +
       BigInt(seconds) * BIG_MS_PER_SECOND +
       BigInt(milliseconds);
-    const numeric = Number(total);
-    return assertFinite(numeric === 0 ? 0 : numeric, "duration 毫秒");
+    return Number(total);
   }
   // 存在非安全大整数时经有限性校验，拒绝溢出导致的 Infinity 或 NaN。
   const numeric =
@@ -81,9 +76,13 @@ export function totalDurationMilliseconds(duration: DurationFields): number {
   return assertFinite(numeric === 0 ? 0 : numeric, "duration 毫秒");
 }
 
-/** 时间点算术还要求汇总结果为有限整数，以免溢出值进入 Date 构造或一天内取模。 */
-export function durationMilliseconds(duration: DurationFields): number {
-  return assertInteger(totalDurationMilliseconds(duration), "duration 毫秒");
+/** 将日及以下单位汇总为有限整数毫秒；全安全整数时用 BigInt 精确求和，非零日历年月直接报错。 */
+export function totalDurationMilliseconds(duration: DurationFields): number {
+  assertDurationObject(duration);
+  if (durationValue(duration, "years") !== 0 || durationValue(duration, "months") !== 0) {
+    invalid("无法将 years 或 months 精确换算为毫秒");
+  }
+  return sumTimeDurationMilliseconds(duration);
 }
 
 /** 将非负分量施加符号并归一化零值，避免负数拆解时对零字段产生 -0。 */
@@ -91,12 +90,11 @@ function applySign(value: number, sign: 1 | -1): number {
   return value === 0 ? 0 : value * sign;
 }
 
-/** 将毫秒差按天到毫秒拆解；纯时间差省略 days，保留既有逐字段符号和截断语义。 */
+/** 将整数毫秒差按天到毫秒拆解；纯时间差省略 days，保留既有逐字段符号语义。 */
 export function millisecondsToDuration(milliseconds: number, includeDays = true): DurationFields {
-  assertFinite(milliseconds, "milliseconds");
   // 按绝对值从大单位依次取整和扣除，最后再恢复原始差值的符号并消除 -0。
   const sign: 1 | -1 = milliseconds < 0 ? -1 : 1;
-  let remaining = Math.abs(Math.trunc(milliseconds));
+  let remaining = Math.abs(milliseconds);
   const days = includeDays ? Math.floor(remaining / MS_PER_DAY) : 0;
   remaining -= days * MS_PER_DAY;
   const hours = Math.floor(remaining / MS_PER_HOUR);

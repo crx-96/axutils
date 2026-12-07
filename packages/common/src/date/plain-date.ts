@@ -11,6 +11,7 @@ import {
   formatZonedDate,
   invalid,
   isDateObject,
+  isValidDate,
   parseDateString,
   toEpochMilliseconds,
 } from "./internal.js";
@@ -29,8 +30,7 @@ function fromInput(input: PlainDateInput): Date {
     return createUtcDate(fields.year, fields.month, fields.day);
   }
   if (typeof input === "string") {
-    const fields = parseDateString(input);
-    return createUtcDate(fields.year, fields.month, fields.day);
+    return parseDateString(input);
   }
   if (input === null || typeof input !== "object") {
     invalid("PlainDate 输入无效");
@@ -39,7 +39,7 @@ function fromInput(input: PlainDateInput): Date {
   return createUtcDate(input.year, input.month, input.day);
 }
 
-/** 先校验时长容器再执行年月夹紧与整日偏移；最终构造再次检查 Date 范围。 */
+/** 先校验时长容器再执行年月夹紧与整日偏移；最终仅校验结果位于 Date 范围。 */
 function addDate(date: Date, duration: DurationFields, direction = 1): Date {
   assertDurationObject(duration);
   const years = durationValue(duration, "years");
@@ -47,7 +47,10 @@ function addDate(date: Date, duration: DurationFields, direction = 1): Date {
   const days = durationValue(duration, "days");
   let result = addYearMonths(date, direction * years, direction * months);
   result = new Date(result.getTime() + direction * days * MS_PER_DAY);
-  return createUtcDate(result.getUTCFullYear(), result.getUTCMonth() + 1, result.getUTCDate());
+  if (!isValidDate(result)) {
+    invalid("日期字段超出范围");
+  }
+  return result;
 }
 
 /** 从输入日期直接移至周首或周末，只要求最终结果位于 Date 范围内。 */
@@ -60,8 +63,8 @@ function weekBoundary(date: Date, weekStartsOn: number, targetDay: 0 | 6): Date 
   return new Date(toEpochMilliseconds(date.getTime() + (targetDay - dayInWeek) * MS_PER_DAY));
 }
 
-/** 比较两个日期的 UTC 午夜毫秒值，忽略输入 Date 的时间部分。 */
-function compareDates(first: Date, second: Date): -1 | 0 | 1 {
+/** 规范化两端并比较 UTC 午夜毫秒值，忽略输入 Date 的时间部分。 */
+function compareDates(first: PlainDateInput, second: PlainDateInput): -1 | 0 | 1 {
   const difference = fromInput(first).getTime() - fromInput(second).getTime();
   return difference < 0 ? -1 : difference > 0 ? 1 : 0;
 }
@@ -112,22 +115,22 @@ export const PlainDate = {
 
   /** 判断两个日期是否相等。 */
   equals(first: PlainDateInput, second: PlainDateInput): boolean {
-    return compareDates(fromInput(first), fromInput(second)) === 0;
+    return compareDates(first, second) === 0;
   },
 
   /** 比较两个日期，返回 -1、0 或 1。 */
   compare(first: PlainDateInput, second: PlainDateInput): -1 | 0 | 1 {
-    return compareDates(fromInput(first), fromInput(second));
+    return compareDates(first, second);
   },
 
   /** 判断 first 是否早于 second。 */
   isBefore(first: PlainDateInput, second: PlainDateInput): boolean {
-    return compareDates(fromInput(first), fromInput(second)) < 0;
+    return compareDates(first, second) < 0;
   },
 
   /** 判断 first 是否晚于 second。 */
   isAfter(first: PlainDateInput, second: PlainDateInput): boolean {
-    return compareDates(fromInput(first), fromInput(second)) > 0;
+    return compareDates(first, second) > 0;
   },
 
   /** 判断日期是否位于闭区间 [start, end]；先统一校验三个输入，不自动交换边界。 */

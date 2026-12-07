@@ -2,11 +2,11 @@ import type { Timezone } from "./format.js";
 import {
   assertTimezone,
   dateTimeToUtcDate,
-  durationMilliseconds,
   epochDifferenceToDuration,
   invalid,
   parseDateTimeString,
   toEpochMilliseconds,
+  totalDurationMilliseconds,
 } from "./internal.js";
 import type { DurationFields, ZonedDateTimeValue } from "./types.js";
 
@@ -16,7 +16,7 @@ function normalize(value: string): number {
   if (parsed.offsetMinutes === undefined || parsed.timezone !== undefined) {
     invalid("Instant 字符串必须以 Z 或 UTC 偏移结尾");
   }
-  return toEpochMilliseconds(dateTimeToUtcDate(parsed).getTime());
+  return dateTimeToUtcDate(parsed).getTime();
 }
 
 /** 绝对时间点命名空间，内部统一使用 Unix epoch 毫秒表示。 */
@@ -48,12 +48,12 @@ export const Instant = {
   /** 按整数毫秒相加；非零 years/months 或结果超出 Date 范围时抛 RangeError。 */
   add(instant: number, duration: DurationFields): number {
     // 输入有效并不保证结果有效；输出遵守与 fromEpochMilliseconds 相同的范围。
-    return toEpochMilliseconds(toEpochMilliseconds(instant) + durationMilliseconds(duration));
+    return toEpochMilliseconds(toEpochMilliseconds(instant) + totalDurationMilliseconds(duration));
   },
 
   /** 按实际毫秒数相减。 */
   subtract(instant: number, duration: DurationFields): number {
-    return toEpochMilliseconds(toEpochMilliseconds(instant) - durationMilliseconds(duration));
+    return toEpochMilliseconds(toEpochMilliseconds(instant) - totalDurationMilliseconds(duration));
   },
 
   /** 返回 instant - other 的精确分解结果，大跨度不丢失毫秒精度。 */

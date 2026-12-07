@@ -22,7 +22,7 @@ import {
   resolveRequest,
   validateRequestInput,
 } from "./config.js";
-import { PromiseHttpRequestError, isRetryableError, toPromiseHttpRequestError } from "./errors.js";
+import { isRetryableError, toPromiseHttpRequestError } from "./errors.js";
 import { getDedupeKey } from "./request-identity.js";
 import type {
   PromiseHttpClientConfig,
@@ -85,30 +85,26 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
   constructor(options: PromiseHttpClientOptions = {}, configFactory?: PromiseHttpConfigFactory) {
     // 构造时只校验并保存传输、配置和回调，不触发业务工厂或网络请求。
     assertObject(options, "PromiseHttpClientOptions 必须是对象");
-    const clientOptions = options as PromiseHttpClientOptions;
-    if (clientOptions.axiosInstance === undefined) {
+    if (options.axiosInstance === undefined) {
       this.axiosInstance = axios;
     } else {
-      if (
-        clientOptions.axiosInstance === null ||
-        typeof clientOptions.axiosInstance.request !== "function"
-      ) {
+      if (options.axiosInstance === null || typeof options.axiosInstance.request !== "function") {
         throw new TypeError("axiosInstance 必须提供 request 方法");
       }
-      this.axiosInstance = clientOptions.axiosInstance;
+      this.axiosInstance = options.axiosInstance;
     }
 
     // 回调的形状在构造期校验，业务执行错误则留在相应请求的错误通道。
     for (const name of ["transformHeaders", "transformResponse"] as const) {
-      if (clientOptions[name] !== undefined && typeof clientOptions[name] !== "function") {
+      if (options[name] !== undefined && typeof options[name] !== "function") {
         throw new TypeError(`${name} 必须是函数`);
       }
     }
-    this.transformHeaders = clientOptions.transformHeaders;
-    this.transformResponse = clientOptions.transformResponse;
+    this.transformHeaders = options.transformHeaders;
+    this.transformResponse = options.transformResponse;
     // 仅无工厂时立即缓存同步配置，其余初始化由第一次请求惰性启动。
     this.inFlight = new Map();
-    this.baseConfig = normalizeConfig(getConfigOptions(clientOptions));
+    this.baseConfig = normalizeConfig(getConfigOptions(options));
     this.configRetryCount = this.baseConfig.retryCount;
     this.configFactory = configFactory;
     if (configFactory === undefined) this.cachedConfig = this.baseConfig;
@@ -168,7 +164,7 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
           });
     // O 保留构造时处理函数是否存在及其返回类型，运行时分支与该条件类型一致。
     return raceWithSignal(transformed, input.signal).catch((error: unknown) => {
-      throw error instanceof PromiseHttpRequestError ? error : toPromiseHttpRequestError(error);
+      throw toPromiseHttpRequestError(error);
     }) as Promise<PromiseHttpResponseResult<T, O>>;
   }
 
@@ -234,18 +230,15 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
 
   /** 获取并缓存异步配置；共享初始化不绑定任何请求 signal，失败不缓存。 */
   private getConfigPromise(): Promise<PromiseHttpClientConfig> {
-    // 成功配置优先于进行中的初始化；同步客户端不需要创建额外共享状态。
+    // 成功配置优先于进行中的初始化；同步客户端已在构造期填充 cachedConfig。
     if (this.cachedConfig !== undefined) return Promise.resolve(this.cachedConfig);
     if (this.configLoading !== undefined) return this.configLoading;
-    if (this.configFactory === undefined) {
-      this.cachedConfig = this.baseConfig;
-      return Promise.resolve(this.cachedConfig);
-    }
+    const configFactory = this.configFactory as PromiseHttpConfigFactory;
 
     // Promise 的执行器同步登记启动函数，先发布共享槽位再调用工厂，供其 abort 监听器重入。
     let start!: () => void;
     const loading = new Promise<PromiseHttpClientConfig>((resolve) => {
-      start = () => resolve(this.initializeConfig());
+      start = () => resolve(this.initializeConfig(configFactory));
     }).then(
       (config) => {
         this.cachedConfig = config;
@@ -264,12 +257,14 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
   }
 
   /** 按同步选项重试配置工厂；取消类异常立即传播，其余最终错误标记为配置失败。 */
-  private async initializeConfig(): Promise<PromiseHttpClientConfig> {
+  private async initializeConfig(
+    configFactory: PromiseHttpConfigFactory,
+  ): Promise<PromiseHttpClientConfig> {
     let lastError: unknown;
     // 每次尝试重新调用工厂；合并后再校验，异步值只能覆盖客户端配置字段。
     for (let attempt = 1; attempt <= this.configRetryCount; attempt += 1) {
       try {
-        const partial = await Promise.resolve(this.configFactory?.());
+        const partial = await Promise.resolve(configFactory());
         assertObject(partial, "异步 HTTP 配置必须是对象");
         // 过滤显式 undefined 键与无关字段，避免覆盖构造期已传入的同步选项。
         return normalizeConfig({ ...this.baseConfig, ...getConfigOptions(partial) });
@@ -352,7 +347,7 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
     // 只有允许的方法及可重试错误才能进入下一次尝试，取消在每次发送前重新检查。
     const retryAllowed =
       request.retryable && (SAFE_RETRY_METHODS.has(request.method) || request.retryNonIdempotent);
-    for (let attempt = 1; attempt <= request.retryCount; attempt += 1) {
+    for (let attempt = 1; ; attempt += 1) {
       try {
         throwIfAborted(request.signal);
         const response = await this.axiosInstance.request<T, AxiosResponse<T>, D>({
@@ -377,7 +372,6 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
         }
       }
     }
-    throw new Error("HTTP 请求执行流程异常");
   }
 
   /** 将 Axios 响应映射为只携带 HTTP 状态码的统一成功结果。 */

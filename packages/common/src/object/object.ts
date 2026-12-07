@@ -50,11 +50,12 @@ const isDateValue = (value: object): value is Date => {
   }
 };
 
-const regexpSourceGetter = Object.getOwnPropertyDescriptor(RegExp.prototype, "source")?.get;
+const regexpSourceGetter = Object.getOwnPropertyDescriptor(RegExp.prototype, "source")
+  ?.get as () => string;
 
 const isRegExpValue = (value: object): value is RegExp => {
   // ECMA-262 规定 RegExp.prototype 读取 source 返回 "(?:)" 而非抛错，需显式排除。
-  if (value === RegExp.prototype || typeof regexpSourceGetter !== "function") {
+  if (value === RegExp.prototype) {
     return false;
   }
 

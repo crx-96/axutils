@@ -11,7 +11,7 @@ interface RequestIdentityInput {
   /** 独立取消的调用不能与其他调用共享传输。 */
   signal?: unknown;
   /** 已展开分组并合并默认值的最终头快照。 */
-  headers?: object | undefined;
+  headers: object;
   /** 交给 Axios 序列化的查询参数。 */
   params?: unknown;
   /** 交给 Axios 转换的请求体。 */
@@ -47,7 +47,7 @@ function isStableJsonValue(value: unknown, ancestors = new WeakSet<object>()): b
   try {
     // Axios 负责实际读取访问器。身份探测只检查描述符，避免改变传输时看到的值。
     return keys.every((key, index) => {
-      if (Array.isArray(value) && key !== String(index)) return false;
+      if (array && key !== String(index)) return false;
       const property = Object.getOwnPropertyDescriptor(value, key);
       return (
         property !== undefined &&
@@ -218,7 +218,7 @@ export function serializeRequestIdentity(
     const stableParams = isStableJsonValue(request.params);
     if (!stableParams && !explicit) return undefined;
     const headers = Object.fromEntries(
-      Object.entries(request.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]),
+      Object.entries(request.headers).map(([name, value]) => [name.toLowerCase(), value]),
     );
     const identity = {
       headers,
@@ -227,8 +227,7 @@ export function serializeRequestIdentity(
       transportDefaults,
       ...(explicit ? { dedupeKey: request.dedupeKey } : { data: request.data }),
     };
-    const serialized = jsonStringify(identity, { onCycle: "throw", sortKeys: true });
-    if (serialized === undefined) return undefined;
+    const serialized = jsonStringify(identity, { onCycle: "throw", sortKeys: true }) as string;
     return `${explicit ? "explicit" : "auto"}:${new Md5().update(serialized).toHex()}`;
   } catch {
     // 例如代理拒绝描述符检查时，仍让 Axios 通过正常请求通道处理输入。

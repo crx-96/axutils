@@ -1,10 +1,7 @@
 /** 两种 HTTP 客户端共用的无状态判断；客户端默认值与校验上限由各自 config 保留。 */
 
 /** 配置和请求入口共用的对象校验，明确拒绝 null 与数组，避免静默回退默认值。 */
-export function assertObject(
-  value: unknown,
-  message: string,
-): asserts value is Record<string, unknown> {
+export function assertObject(value: unknown, message: string): asserts value is object {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError(message);
   }

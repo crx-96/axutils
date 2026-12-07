@@ -4,10 +4,10 @@ import {
   MAX_ISO_OFFSET_MINUTES,
   assertDurationObject,
   assertTimezone,
+  buildUtcDate,
   createUtcDate,
   dateTimeToUtcDate,
   dateToZonedDate,
-  durationMilliseconds,
   durationValue,
   epochDifferenceToDuration,
   formatZonedDate,
@@ -16,6 +16,7 @@ import {
   isDateObject,
   isoDateTimeString,
   parseDateTimeString,
+  sumTimeDurationMilliseconds,
   toEpochMilliseconds,
   zonedWallDate,
   zonedWallFields,
@@ -51,15 +52,14 @@ function fromInput(
     invalid("ZonedDateTime 输入无效");
   }
   const parsed = parseDateTimeString(input);
-  const timezone = getTimezone(
-    parsed.timezone ?? optionZone ?? (parsed.offsetMinutes !== undefined ? "UTC" : defaultTimezone),
-  );
+  const timezone =
+    parsed.timezone ?? optionZone ?? (parsed.offsetMinutes !== undefined ? "UTC" : defaultTimezone);
   // 明确偏移（包括 Z）唯一确定时刻。只有无偏移的墙上字段才需要时区消歧。
   const date = dateTimeToUtcDate(parsed);
   const epochMs = (
     parsed.offsetMinutes === undefined ? dateToZonedDate(date, timezone) : date
   ).getTime();
-  return { epochMs: toEpochMilliseconds(epochMs), timezone };
+  return { epochMs, timezone };
 }
 
 /** 提取关联时区的墙上字段，并用 UTC 对齐 Date 承载，避免泄漏宿主本地时区。 */
@@ -81,14 +81,7 @@ function addMilliseconds(duration: DurationFields): number {
       "ZonedDateTime 的加法不支持 years 或 months；如需日历计算请先通过 toPlainDateTime 转为无时区值",
     );
   }
-  // biome-ignore assist/source/useSortedKeys: 按日期字段顺序读取并校验，保留首个错误的语义。
-  return durationMilliseconds({
-    days: duration.days,
-    hours: duration.hours,
-    minutes: duration.minutes,
-    seconds: duration.seconds,
-    milliseconds: duration.milliseconds,
-  });
+  return sumTimeDurationMilliseconds(duration);
 }
 
 /** 带 IANA 时区的绝对时间点命名空间，内部只保存 epochMs 与 timezone。 */
@@ -113,7 +106,7 @@ export const ZonedDateTime = {
   /** 按关联时区提取纯时间；直接从墙上字段构造，避免极限时刻的日期部分触发越界。 */
   toPlainTime(zdt: ZonedDateTimeValue): Date {
     const fields = zonedWallFields(new Date(toEpochMilliseconds(zdt.epochMs)), zdt.timezone);
-    return createUtcDate(1970, 1, 1, fields.hour, fields.minute, fields.second, fields.millisecond);
+    return buildUtcDate(1970, 1, 1, fields.hour, fields.minute, fields.second, fields.millisecond);
   },
 
   /** 按关联时区提取无时区日期时间。 */

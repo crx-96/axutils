@@ -2,6 +2,7 @@ import { MS_PER_DAY, MS_PER_HOUR, MS_PER_MINUTE, MS_PER_SECOND } from "./constan
 import {
   assertDurationObject,
   assertSafeInteger,
+  buildUtcDate,
   createUtcDate,
   dateTimeToUtcDate,
   dateToUtcFields,
@@ -10,6 +11,7 @@ import {
   isDateObject,
   millisecondsToDuration,
   parseDateTimeString,
+  parseFraction,
 } from "./internal.js";
 import type { DurationFields, PlainTimeInput } from "./types.js";
 
@@ -23,7 +25,7 @@ function fromInput(input: PlainTimeInput): Date {
     // 兼容接口和表单中常见的日期时间文本；要求日期分隔符一致，并按偏移归一化为 UTC。
     if (/^(\d{4})([-/])(\d{2})\2(\d{2})[Tt ]/u.test(input)) {
       const utc = dateTimeToUtcDate(parseDateTimeString(input));
-      return createUtcDate(
+      return buildUtcDate(
         1970,
         1,
         1,
@@ -37,7 +39,6 @@ function fromInput(input: PlainTimeInput): Date {
     if (!match) {
       invalid("时间字符串必须是 HH:mm:ss[.SSS]");
     }
-    const milliseconds = Number((match[4] ?? "").slice(0, 3).padEnd(3, "0") || 0);
     return createUtcDate(
       1970,
       1,
@@ -45,7 +46,7 @@ function fromInput(input: PlainTimeInput): Date {
       Number(match[1]),
       Number(match[2]),
       Number(match[3]),
-      milliseconds,
+      parseFraction(match[4]),
     );
   }
   if (input === null || typeof input !== "object") {
@@ -149,10 +150,12 @@ export const PlainTime = {
 
   /** 输出 HH:mm:ss；毫秒非零时追加三位毫秒。 */
   toString(time: PlainTimeInput): string {
-    const fields = dateToUtcFields(fromInput(time));
-    const base = `${String(fields.hour).padStart(2, "0")}:${String(fields.minute).padStart(2, "0")}:${String(fields.second).padStart(2, "0")}`;
-    return fields.millisecond === 0
-      ? base
-      : `${base}.${String(fields.millisecond).padStart(3, "0")}`;
+    const value = fromInput(time);
+    const hour = value.getUTCHours();
+    const minute = value.getUTCMinutes();
+    const second = value.getUTCSeconds();
+    const millisecond = value.getUTCMilliseconds();
+    const base = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}`;
+    return millisecond === 0 ? base : `${base}.${String(millisecond).padStart(3, "0")}`;
   },
 };

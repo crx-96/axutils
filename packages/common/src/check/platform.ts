@@ -57,7 +57,7 @@ const isObjectValue = (value: unknown): value is Record<string, unknown> =>
  * 另外，iframe 内部的文档也会返回 `true`，因为 iframe 拥有独立的 `window`/`document`。
  */
 export const isBrowser = (): boolean =>
-  isObjectValue(globals.window) && isObjectValue(globals.document) && globals.window === globals;
+  globals.window === globals && isObjectValue(globals.document);
 
 /**
  * 判断当前运行时是否为 Node.js 环境。
@@ -73,11 +73,7 @@ export const isBrowser = (): boolean =>
  * 注意：Electron 主进程同时满足 Node.js 环境特征，此处返回 `true`，
  * 如需区分 Electron 与纯 Node.js，请另行检测 `process.versions.electron`。
  */
-export const isNode = (): boolean =>
-  typeof globals.process !== "undefined" &&
-  globals.process?.versions !== undefined &&
-  globals.process?.versions !== null &&
-  typeof globals.process.versions.node === "string";
+export const isNode = (): boolean => typeof globals.process?.versions?.node === "string";
 
 /**
  * 判断当前运行时是否为 Web Worker 环境。
@@ -130,10 +126,10 @@ export const isServer = (): boolean => !isBrowser();
  * 因此 `isNode()` 在 Deno 下可能返回 `true`（取决于兼容层是否注入 `process`）。
  * 如需严格区分 Deno 与 Node.js，应优先以 `isDeno()` 为准。
  */
-export const isDeno = (): boolean =>
-  typeof globals.Deno !== "undefined" &&
-  globals.Deno?.version?.deno !== undefined &&
-  globals.Deno?.version?.deno !== null;
+export const isDeno = (): boolean => {
+  const version = globals.Deno?.version?.deno;
+  return version !== undefined && version !== null;
+};
 
 /**
  * 判断当前运行时是否为 Bun 环境。
@@ -145,5 +141,4 @@ export const isDeno = (): boolean =>
  * 注意：Bun 兼容 Node.js API，因此 `isNode()` 在 Bun 下也会返回 `true`。
  * 如需严格区分 Bun 与 Node.js，应优先以 `isBun()` 为准。
  */
-export const isBun = (): boolean =>
-  typeof globals.Bun !== "undefined" && typeof globals.Bun?.version === "string";
+export const isBun = (): boolean => typeof globals.Bun?.version === "string";

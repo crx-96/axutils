@@ -41,7 +41,7 @@ function zonedFormatter(
         timeZone: zone,
         year: "numeric",
       });
-  if (formatters.size >= 64) formatters.delete(formatters.keys().next().value ?? "");
+  if (formatters.size >= 64) formatters.delete(formatters.keys().next().value as string);
   formatters.set(key, formatter);
   return formatter;
 }

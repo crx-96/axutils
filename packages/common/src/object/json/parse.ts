@@ -56,10 +56,7 @@ const postProcess = <T>(
 
   const root = enqueue(value);
 
-  while (stack.length > 0) {
-    const task = stack.pop();
-    if (task === undefined) break;
-
+  for (let task = stack.pop(); task !== undefined; task = stack.pop()) {
     if (task.kind === "array") {
       // 数组保持元素原序与 null 占位，逐项映射子节点。
       for (let index = 0; index < task.source.length; index += 1) {

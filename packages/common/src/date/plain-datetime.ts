@@ -2,11 +2,11 @@ import type { DateFormatPattern, Timezone } from "./format.js";
 import {
   addYearMonths,
   assertDurationObject,
+  buildUtcDate,
   createUtcDate,
   dateTimeToUtcDate,
   dateToUtcFields,
   dateToZonedDate,
-  durationMilliseconds,
   durationValue,
   epochDifferenceToDuration,
   formatZonedDate,
@@ -14,6 +14,7 @@ import {
   isDateObject,
   isoDateTimeString,
   parseDateTimeString,
+  sumTimeDurationMilliseconds,
   toEpochMilliseconds,
 } from "./internal.js";
 import type {
@@ -63,14 +64,7 @@ function addDateTime(date: Date, duration: DurationFields, direction = 1): Date 
   const years = durationValue(duration, "years");
   const months = durationValue(duration, "months");
   const calendar = addYearMonths(date, direction * years, direction * months);
-  // biome-ignore assist/source/useSortedKeys: 按日到毫秒的顺序读取 getter。
-  const elapsed = durationMilliseconds({
-    days: duration.days,
-    hours: duration.hours,
-    minutes: duration.minutes,
-    seconds: duration.seconds,
-    milliseconds: duration.milliseconds,
-  });
+  const elapsed = sumTimeDurationMilliseconds(duration);
   return new Date(toEpochMilliseconds(calendar.getTime() + direction * elapsed));
 }
 
@@ -124,14 +118,22 @@ export const PlainDateTime = {
 
   /** 提取 UTC 对齐的纯日期。 */
   toPlainDate(dateTime: PlainDateTimeInput): Date {
-    const fields = dateToUtcFields(fromInput(dateTime));
-    return createUtcDate(fields.year, fields.month, fields.day);
+    const value = fromInput(dateTime);
+    return buildUtcDate(value.getUTCFullYear(), value.getUTCMonth() + 1, value.getUTCDate());
   },
 
   /** 提取 UTC 对齐的纯时间。 */
   toPlainTime(dateTime: PlainDateTimeInput): Date {
-    const fields = dateToUtcFields(fromInput(dateTime));
-    return createUtcDate(1970, 1, 1, fields.hour, fields.minute, fields.second, fields.millisecond);
+    const value = fromInput(dateTime);
+    return buildUtcDate(
+      1970,
+      1,
+      1,
+      value.getUTCHours(),
+      value.getUTCMinutes(),
+      value.getUTCSeconds(),
+      value.getUTCMilliseconds(),
+    );
   },
 
   /** 判断 first 是否早于 second。 */

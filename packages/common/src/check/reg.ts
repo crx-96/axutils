@@ -127,16 +127,12 @@ export const isIdCardCn = (value: unknown): value is string => {
   if (typeof value !== "string" || !/^\d{17}[\dXx]$/u.test(value)) {
     return false;
   }
-  // 用 charCodeAt 计算数字，避免 noUncheckedIndexedAccess 下字符串索引返回 undefined；
-  // 数组索引在 noUncheckedIndexedAccess 下返回 T | undefined，但正则已保证 i 在 0-16 范围内，用 ?? 0 兜底
+  // 正则已保证长度和字符集，使用 charCodeAt 与 charAt 读取具体位置。
   let sum = 0;
-  for (let i = 0; i < 17; i++) {
-    const digit = value.charCodeAt(i) - 48; // '0' 的 charCode 为 48
-    const weight = ID_CARD_WEIGHTS[i] ?? 0;
-    sum += digit * weight;
+  for (const [i, weight] of ID_CARD_WEIGHTS.entries()) {
+    sum += (value.charCodeAt(i) - 48) * weight; // '0' 的 charCode 为 48
   }
-  const checkCode = ID_CARD_CHECK_CODES[sum % 11];
-  return value[17]?.toUpperCase() === checkCode;
+  return value.charAt(17).toUpperCase() === ID_CARD_CHECK_CODES[sum % 11];
 };
 
 /**

@@ -47,16 +47,17 @@ const CURRENT_STORAGE_KEY_PREFIX = `${CURRENT_STORAGE_MARKER}/`;
 export class StorageUtils<Key extends string = string> {
   declare private readonly expired: number;
   declare private readonly prefix: string;
-  declare private readonly keyHandler: StorageKeyHandler | undefined;
   declare private readonly storage: StorageBackend;
-  declare private readonly keyCache: Map<string, string> | undefined;
+  declare private readonly keyResolver:
+    | { cache: Map<string, string>; handler: StorageKeyHandler }
+    | undefined;
 
   constructor(options: StorageOptions = {}) {
     this.expired = normalizeExpired(options.expired);
     this.prefix = options.prefix ?? "";
-    this.keyHandler = options.key;
     this.storage = resolveStorage(options.type === undefined ? "local" : options.type);
-    this.keyCache = this.keyHandler === undefined ? undefined : new Map();
+    this.keyResolver =
+      options.key === undefined ? undefined : { cache: new Map(), handler: options.key };
   }
 
   /**
@@ -231,16 +232,16 @@ export class StorageUtils<Key extends string = string> {
    * key 处理函数收到的是 `prefix + key`，保持有状态处理函数的映射稳定。
    */
   private getStorageKey(key: Key): string {
-    if (this.keyHandler === undefined || this.keyCache === undefined) {
+    if (this.keyResolver === undefined) {
       return this.prefix + key;
     }
-    const cached = this.keyCache.get(key);
+    const cached = this.keyResolver.cache.get(key);
     if (cached !== undefined) {
       return cached;
     }
 
-    const storageKey = this.keyHandler(this.prefix + key);
-    this.keyCache.set(key, storageKey);
+    const storageKey = this.keyResolver.handler(this.prefix + key);
+    this.keyResolver.cache.set(key, storageKey);
     return storageKey;
   }
 }

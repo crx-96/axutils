@@ -34,7 +34,7 @@ export const toExpiresAt = (expired: number | undefined): number => {
   // 向上取整避免亚毫秒正 TTL 落回当前毫秒而立即过期；若结果恰好为 0 则顺延为 1，避免碰撞永不过期哨兵值 0。
   const computed = Math.ceil(Date.now() + normalized * 1000);
   const expiresAt = computed === 0 ? 1 : computed;
-  if (!Number.isFinite(expiresAt) || !Number.isSafeInteger(expiresAt)) {
+  if (!Number.isSafeInteger(expiresAt)) {
     throw new RangeError("expired 计算结果超出安全时间范围");
   }
   return expiresAt;
@@ -94,7 +94,6 @@ export const serializeStorageRecord = (record: StorageRecord): string => {
     }
     return value;
   });
-  // 保留明确失败通道，调用方的 setSafe 可将序列化异常转换为 false。
-  if (serialized === undefined) throw new TypeError("缓存值无法序列化为 JSON");
-  return serialized;
+  // record 为不含 toJSON 的普通对象字面量，不抛错时 JSON.stringify 必返回字符串。
+  return serialized as string;
 };

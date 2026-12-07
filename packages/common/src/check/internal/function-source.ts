@@ -9,12 +9,8 @@ const skipWhitespaceAndComments = (source: string, start: number): number => {
 
   // 连续跳过空白和相邻注释，遇到第一个语法字符就交回外层扫描器。
   while (index < source.length) {
-    const char = source[index];
+    const char = source.charAt(index);
     const next = source[index + 1];
-
-    if (char === undefined) {
-      return index;
-    }
 
     // 空白自身不参与函数声明头部结构。
     if (/\s/.test(char)) {
@@ -42,7 +38,7 @@ const skipWhitespaceAndComments = (source: string, start: number): number => {
     if (char === "/" && next === "/") {
       index += 2;
 
-      while (index < source.length && !/[\n\r\u2028\u2029]/u.test(source[index] ?? "")) {
+      while (index < source.length && !/[\n\r\u2028\u2029]/u.test(source.charAt(index))) {
         index += 1;
       }
 
@@ -58,15 +54,13 @@ const skipWhitespaceAndComments = (source: string, start: number): number => {
 /**
  * 判断完整 Unicode 码点是否可以开始 JavaScript 标识符；$ 和 _ 是额外允许的字符。
  */
-const isIdentifierStart = (char: string | undefined): boolean =>
-  char !== undefined && /^[$_\p{ID_Start}]$/u.test(char);
+const isIdentifierStart = (char: string): boolean => /^[$_\p{ID_Start}]$/u.test(char);
 
 /**
  * 判断完整 Unicode 码点是否可继续标识符，同时允许连接控制字符 ZWNJ 和 ZWJ。
  */
-const isIdentifierPart = (char: string | undefined): boolean =>
-  char !== undefined &&
-  (char === "\u200c" || char === "\u200d" || /^[$_\p{ID_Continue}]$/u.test(char));
+const isIdentifierPart = (char: string): boolean =>
+  char === "\u200c" || char === "\u200d" || /^[$_\p{ID_Continue}]$/u.test(char);
 
 /**
  * 读取一个标识符并返回其后的 UTF-16 下标；起始处没有标识符时返回 undefined。
@@ -79,8 +73,7 @@ const readIdentifierEnd = (source: string, start: number): number | undefined =>
   let first = true;
 
   while (index < source.length) {
-    const codePoint = source.codePointAt(index);
-    if (codePoint === undefined) break;
+    const codePoint = source.codePointAt(index) as number;
     let character = String.fromCodePoint(codePoint);
     let end = index + character.length;
 
@@ -175,7 +168,7 @@ const skipRegularExpressionLiteral = (source: string, start: number): number | u
   let inCharacterClass = false;
 
   while (index < source.length) {
-    const char = source[index];
+    const char = source.charAt(index);
 
     // 正则字面量及反斜杠转义均不允许跨行；到达末尾或换行说明不是合法正则。
     if (char === "\\") {
@@ -186,7 +179,7 @@ const skipRegularExpressionLiteral = (source: string, start: number): number | u
       index += 2;
       continue;
     }
-    if (/[\n\r\u2028\u2029]/u.test(char ?? "")) {
+    if (/[\n\r\u2028\u2029]/u.test(char)) {
       return undefined;
     }
     // 离开字符类后遇到斜杠才结束模式，并继续消耗其 ASCII 修饰符。
@@ -196,7 +189,7 @@ const skipRegularExpressionLiteral = (source: string, start: number): number | u
       inCharacterClass = false;
     } else if (char === "/" && !inCharacterClass) {
       index += 1;
-      while (/[A-Za-z]/.test(source[index] ?? "")) {
+      while (/[A-Za-z]/.test(source.charAt(index))) {
         index += 1;
       }
       return index;
@@ -300,14 +293,22 @@ const skipBalancedExpression = (
   let openDepth = 1;
   // 空字符串代表已经读完的值（包括成员名），随后的斜杠是除法。
   let previousToken: string = open;
-  const scopes: ScanScope[] = [createScope(open, initialAllowAwait, initialAllowYield)];
+  let top = createScope(open, initialAllowAwait, initialAllowYield);
+  const parentScopes: ScanScope[] = [];
+  const pushScope = (scope: ScanScope): void => {
+    parentScopes.push(top);
+    top = scope;
+  };
+  const popScope = (): ScanScope => {
+    const closed = top;
+    top = parentScopes.pop() as ScanScope;
+    return closed;
+  };
 
   while (index < source.length) {
     index = skipWhitespaceAndComments(source, index);
     const char = source[index];
     if (char === undefined) break;
-
-    const top = scopes[scopes.length - 1] ?? createScope(open, false, false);
 
     // 跳过完整字面量，包括嵌套的模板插值。
     if (char === "'" || char === '"') {
@@ -348,7 +349,7 @@ const skipBalancedExpression = (
       if (source[afterArrow] === "{") {
         top.pendingBodyScope = { allowAwait: isAsyncArrow, allowYield: false };
       } else {
-        scopes.push(createScope("arrow", isAsyncArrow, false));
+        pushScope(createScope("arrow", isAsyncArrow, false));
       }
       previousToken = ">";
       index += 2;
@@ -431,14 +432,14 @@ const skipBalancedExpression = (
         const child = createScope("(", top.allowAwait, top.allowYield);
         child.bodyScopeForCall = bodyScope;
         child.arrowAsyncForParens = arrowAsync;
-        scopes.push(child);
+        pushScope(child);
       } else if (char === "[") {
         clearPendingHeaders(top);
-        scopes.push(createScope("[", top.allowAwait, top.allowYield));
+        pushScope(createScope("[", top.allowAwait, top.allowYield));
       } else {
         const bodyScope = top.pendingBodyScope;
         clearPendingHeaders(top);
-        scopes.push(
+        pushScope(
           createScope(
             "{",
             bodyScope ? bodyScope.allowAwait : top.allowAwait,
@@ -456,40 +457,33 @@ const skipBalancedExpression = (
 
     // 逗号与分号会结束当前简写箭头表达式体。
     if (char === "," || char === ";") {
-      while (scopes.length > 1 && scopes[scopes.length - 1]?.kind === "arrow") {
-        scopes.pop();
+      while (parentScopes.length > 0 && top.kind === "arrow") {
+        popScope();
       }
-      const active = scopes[scopes.length - 1];
-      if (active !== undefined) {
-        clearPendingHeaders(active);
-      }
+      clearPendingHeaders(top);
       previousToken = char;
       index += 1;
       continue;
     }
 
     if (char === ")" || char === "]" || char === "}") {
-      while (scopes.length > 1 && scopes[scopes.length - 1]?.kind === "arrow") {
-        scopes.pop();
+      while (parentScopes.length > 0 && top.kind === "arrow") {
+        popScope();
       }
       if (char === close) {
         openDepth -= 1;
         if (openDepth === 0) return index + 1;
       }
       const expectedOpen = char === ")" ? "(" : char === "]" ? "[" : "{";
-      const current = scopes[scopes.length - 1];
-      if (scopes.length > 1 && current?.kind === expectedOpen) {
-        const closed = scopes.pop();
-        const parent = scopes[scopes.length - 1];
-        if (parent !== undefined) {
-          clearPendingHeaders(parent);
-          if (char === ")" && closed !== undefined) {
-            parent.pendingBodyScope = closed.bodyScopeForCall;
-            parent.pendingAsyncArrow = closed.arrowAsyncForParens;
-          }
+      if (parentScopes.length > 0 && top.kind === expectedOpen) {
+        const closed = popScope();
+        clearPendingHeaders(top);
+        if (char === ")") {
+          top.pendingBodyScope = closed.bodyScopeForCall;
+          top.pendingAsyncArrow = closed.arrowAsyncForParens;
         }
-      } else if (current !== undefined) {
-        clearPendingHeaders(current);
+      } else {
+        clearPendingHeaders(top);
       }
       previousToken = char;
       index += 1;
