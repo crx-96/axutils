@@ -5,8 +5,8 @@ import {
   PromiseHttpClient,
   type PromiseHttpClientOptions,
   type PromiseHttpSuccess,
-} from "../src/axios/http.js";
-import { type HttpClientOptions, type HttpSuccess, RxHttpClient } from "../src/rxjs/http.js";
+} from "../../src/axios/http.js";
+import { type HttpClientOptions, type HttpSuccess, RxHttpClient } from "../../src/rxjs/http.js";
 
 interface Payload {
   name: string;

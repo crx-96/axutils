@@ -49,6 +49,30 @@ describe("axios/http 请求、错误与重试", () => {
     expect(context.configs[0]).toMatchObject({ data: "body", method: "post", url: "/first" });
   });
 
+  it("patch 与 delete 方法按方法语义发送请求并透传选项", async () => {
+    const { context, instance } = createAxiosInstance((config) => response(config));
+    const client = new PromiseHttpClient({ axiosInstance: instance });
+
+    const patchResult = await client.patch("/items/7", { value: 42 }, { timeout: 1200 });
+    expect(patchResult.success).toBe(true);
+    // axios 的默认 transformRequest 会把对象体序列化为 JSON 文本。
+    expect(context.configs[0]).toMatchObject({
+      data: JSON.stringify({ value: 42 }),
+      method: "patch",
+      timeout: 1200,
+      url: "/items/7",
+    });
+
+    const deleteResult = await client.delete("/items/7", { retryCount: 1 });
+    expect(deleteResult.success).toBe(true);
+    expect(context.configs[1]).toMatchObject({
+      data: undefined,
+      method: "delete",
+      url: "/items/7",
+    });
+    expect(context.calls).toBe(2);
+  });
+
   it("request 的 URL 无效时同步报错并跳过其余 getter", () => {
     const input = {
       get data(): never {

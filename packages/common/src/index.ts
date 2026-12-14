@@ -32,7 +32,7 @@ export {
   SECONDS_PER_HOUR,
   SECONDS_PER_MINUTE,
 } from "./date/constant.js";
-export { deepClone } from "./object/object.js";
+export { deepClone, deepCloneFast } from "./object/object.js";
 export type { StorageKeyHandler, StorageOptions, StorageType } from "./object/storage.js";
 export { StorageUtils } from "./object/storage.js";
 export type { DebouncedFunction, ThrottledFunction } from "./object/timing.js";

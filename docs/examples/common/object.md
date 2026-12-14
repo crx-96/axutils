@@ -2,13 +2,19 @@
 
 本文档对应 `packages/common/src/object`，包含对象复制、JSON、缓存、计时与间隔控制、树路径和 query 工具。公共导入路径如下：
 
-- `@axutils/common`：`deepClone`、`StorageUtils`、`createActionGate`、`debounce`、`throttle`、`findTreePath`、`objectToQuery`、`queryToObject`。
-- `@axutils/common/object/object`：`deepClone`。
+- `@axutils/common`：`deepClone`、`deepCloneFast`、`StorageUtils`、`createActionGate`、`debounce`、`throttle`、`findTreePath`、`objectToQuery`、`queryToObject`。
+- `@axutils/common/object/object`：`deepClone`、`deepCloneFast`。
 - `@axutils/common/object/json`：JSON 方法和 `JsonCircularReferenceError`。
 - `@axutils/common/object/storage`：通用 `StorageUtils`。
 - `@axutils/common/object/timing`：`createActionGate`、`debounce`、`throttle`。
 - `@axutils/common/object/tree`：`findTreePath`。
 - `@axutils/common/object/url`：query 方法。
+
+按领域查找：
+
+- [函数与并发](#间隔控制防抖与节流objecttiming)（`object/timing`：动作闸门、防抖、节流）
+- [对象与树](#深拷贝deepclone)（`object/object`：`deepClone`、`deepCloneFast`；`object/tree`：`findTreePath`）
+- [JSON 与 URL](#jsonobjectjson)（`object/json`、`object/url`）
 
 基础对象工具不需要额外运行时依赖：
 
@@ -16,29 +22,27 @@
 pnpm add @axutils/common
 ```
 
-JSON 子路径的配置化序列化需要可选 peer 依赖：
+JSON 子路径与其它对象工具一样零运行时依赖。
 
-```bash
-pnpm add safe-stable-stringify
-```
-
-缓存的 key 处理函数对同一完整 key 的转换结果在实例生命周期内保持稳定，remove/clear 后再次使用也沿用该结果；未提供处理器时使用 prefix + key 作为转换结果。clear 只移除记录标记与命名空间匹配的条目，保留其它业务数据；内存降级后端一次取得全部键，避免随数据量产生重复全量复制。
+缓存的 key 处理函数对同一完整 key 的转换结果在实例生命周期内保持稳定，remove/clear 后再次使用也沿用该结果；未提供处理器时使用 prefix + key 作为转换结果。长驻实例配合无界动态 key 需注意映射的内存留存；不同业务 key 映射到同一物理键时会互相覆盖记录。clear 只移除记录标记与命名空间匹配的条目，保留其它业务数据；内存降级后端一次取得全部键，避免随数据量产生重复全量复制。
 
 通用 StorageUtils 使用 JSON 保存与读取值，Node StorageUtils 保存原引用，详见 [Node 缓存](https://github.com/crx-96/axutils/blob/main/docs/examples/common/node/object.md)。deepClone 的支持范围与可枚举键快照语义保持不变，数组路径优化不扩大到未支持类型。
 
+`deepCloneFast` 是可选的快速克隆入口：对原型未被替换的密集数组、普通对象与 Date/RegExp/Map/Set 走原型直判快路径，其他输入（class 实例、跨 Realm 字面量、稀疏数组或含附加属性的数组等）自动按 `deepClone` 的严格语义处理。共享引用与循环引用通过同一 WeakMap 还原。
+
 ## 公开导出与所有合法使用方式
 
-`@axutils/common` 根入口只聚合不需要第三方运行时依赖的对象工具。JSON 配置化工具保持在精确的 `object/json` 子路径中，因为该模块静态依赖可选 peer `safe-stable-stringify`；根入口不会加载它，也不会加载 Axios、RxJS、日期、通用加密或 Node 专用模块。以下表格覆盖 `package.json#exports` 中与对象工具有关的每个入口。
+`@axutils/common` 根入口只聚合不需要第三方运行时依赖的对象工具。JSON 配置化工具保持在精确的 `object/json` 子路径中，同样零运行时依赖；根入口不会加载 Axios、RxJS、日期、通用加密或 Node 专用模块。以下表格覆盖 `package.json#exports` 中与对象工具有关的每个入口。
 
-| `package.json#exports` 入口      | 运行时 API                                                                                                                | 命名类型                                                                                                 | 所需 peer               |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------- |
-| `@axutils/common` (`.`)          | `deepClone`、`StorageUtils`、`createActionGate`、`debounce`、`throttle`、`findTreePath`、`objectToQuery`、`queryToObject` | `StorageType`、`StorageKeyHandler`、`StorageOptions`、`DebouncedFunction`、`ThrottledFunction`           | 无                      |
-| `@axutils/common/object/object`  | `deepClone`                                                                                                               | 无                                                                                                       | 无                      |
-| `@axutils/common/object/json`    | `jsonStringify`、`jsonParse`、`jsonStringifySafe`、`jsonParseSafe`、`JsonCircularReferenceError`                          | `JsonStringifyOptions`、`JsonParseOptions`                                                               | `safe-stable-stringify` |
-| `@axutils/common/object/storage` | `StorageUtils`                                                                                                            | `StorageType`、`StorageKeyHandler`、`StorageOptions`                                                     | 无                      |
-| `@axutils/common/object/timing`  | `createActionGate`、`debounce`、`throttle`                                                                                | `DebouncedFunction`、`ThrottledFunction`                                                                 | 无                      |
-| `@axutils/common/object/tree`    | `findTreePath`                                                                                                            | 无                                                                                                       | 无                      |
-| `@axutils/common/object/url`     | `objectToQuery`、`queryToObject`                                                                                          | `QueryScalar`、`QueryValue`、`QueryRecord`、`SortQueryKeysOption`、`ObjectToQueryOptions`、`QueryObject` | 无                      |
+| `package.json#exports` 入口      | 运行时 API                                                                                                                                 | 命名类型                                                                                                 | 所需 peer |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | --------- |
+| `@axutils/common` (`.`)          | `deepClone`、`deepCloneFast`、`StorageUtils`、`createActionGate`、`debounce`、`throttle`、`findTreePath`、`objectToQuery`、`queryToObject` | `StorageType`、`StorageKeyHandler`、`StorageOptions`、`DebouncedFunction`、`ThrottledFunction`           | 无        |
+| `@axutils/common/object/object`  | `deepClone`、`deepCloneFast`                                                                                                               | 无                                                                                                       | 无        |
+| `@axutils/common/object/json`    | `jsonStringify`、`jsonParse`、`jsonStringifySafe`、`jsonParseSafe`、`JsonCircularReferenceError`                                           | `JsonStringifyOptions`、`JsonParseOptions`                                                               | 无        |
+| `@axutils/common/object/storage` | `StorageUtils`                                                                                                                             | `StorageType`、`StorageKeyHandler`、`StorageOptions`                                                     | 无        |
+| `@axutils/common/object/timing`  | `createActionGate`、`debounce`、`throttle`                                                                                                 | `DebouncedFunction`、`ThrottledFunction`                                                                 | 无        |
+| `@axutils/common/object/tree`    | `findTreePath`                                                                                                                             | 无                                                                                                       | 无        |
+| `@axutils/common/object/url`     | `objectToQuery`、`queryToObject`                                                                                                           | `QueryScalar`、`QueryValue`、`QueryRecord`、`SortQueryKeysOption`、`ObjectToQueryOptions`、`QueryObject` | 无        |
 
 ESM 的合法导入方式如下；表中没有列出的目录入口（例如 `@axutils/common/object`）没有被 `package.json#exports` 声明：
 
@@ -138,7 +142,7 @@ import type {
 } from "@axutils/common/object/timing";
 ```
 
-UMD 聚合包含上述浏览器侧对象工具；`safe-stable-stringify` 等 UMD 所需依赖已打包进产物，浏览器通过全局名访问运行时 API：
+UMD 聚合包含上述浏览器侧对象工具，浏览器通过全局名访问运行时 API：
 
 ```js
 const copy = AxutilsCommon.deepClone({ value: 1 });
@@ -170,6 +174,21 @@ const cyclic: { self?: unknown } = {};
 cyclic.self = cyclic;
 const cyclicCopy = deepClone(cyclic);
 console.log(cyclicCopy.self === cyclicCopy); // true
+```
+
+### `deepCloneFast(value)`
+
+`deepCloneFast` 的可选快路径版本，签名与返回类型相同。对原型未被替换的密集数组、普通对象（`Object.prototype` 或 `null` 原型）与 `Date`/`RegExp`/`Map`/`Set` 走原型直判与下标循环；class 实例、跨 Realm 字面量、稀疏数组、含附加属性或 Symbol 键的数组等范围外输入自动按 `deepClone` 的严格语义处理，因此总是返回可用的副本。共享引用与循环引用还原、`__proto__` 数据键、Symbol 键和 getter 求值语义与 `deepClone` 一致。
+
+与 `deepClone` 的语义边界：`deepCloneFast` 仅按直接原型判型，原型被篡改回 `Object.prototype` 的 `Date`/`RegExp`/`Map`/`Set` 实例会按普通对象复制（内部槽数据丢失），而 `deepClone` 会按内部槽识别并克隆为对应类型——需要一致语义时使用 `deepClone`。普通对象原型限定为 `Object.prototype` 或 `null`，除 `__proto__` 访问器外不存在继承 setter，因此除 `__proto__` 键外以普通赋值写入不会触发访问器；`__proto__` 与 Symbol 键仍使用 `defineProperty` 保持键的枚举语义。
+
+```ts
+import { deepCloneFast } from "@axutils/common";
+
+const source = { user: { id: 1 }, list: [1, 2, 3] };
+const copy = deepCloneFast(source);
+copy.list.push(4);
+console.log(source.list.length); // 3
 ```
 
 ## 间隔控制、防抖与节流：`object/timing`
@@ -344,7 +363,7 @@ console.log(queryToObject("?q=a%20b")); // { q: "a b" }
 
 将值序列化为 JSON。无配置或仅传默认配置时走原生 `JSON.stringify`；配置化路径支持：
 
-- `sortKeys`：`true`/`"asc"` 升序、`"desc"` 降序或自定义比较函数，只影响对象 key。
+- `sortKeys`：`true`/`"asc"` 升序、`"desc"` 降序或自定义比较函数，只影响对象 key。内建方向按字符串的 UTF-16 码元比较；与 `objectToQuery` 按 Unicode 代码点比较不同，含代理对的 key（如 emoji 与替换字符）在两种入口下排序相反，各自保持既有行为。
 - `filterNullish`：过滤对象字段中的 `null` 和 `undefined`，不删除数组元素，根值也不过滤。
 - `space`：数字缩进空格数或字符串缩进。
 - `onCycle`：默认/显式 `"throw"` 检测循环引用后抛 `JsonCircularReferenceError`；`"skip"` 将循环字段替换为 `null`。

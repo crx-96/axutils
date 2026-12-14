@@ -10,6 +10,19 @@ export function readPackageEntries(packageRoot) {
   for (const [subpath, conditions] of Object.entries(manifest.exports)) {
     const esm = conditions?.import;
     const cjs = conditions?.require;
+    // 校验条件键的实际书写顺序：types 必须在前，node 仅可选地介于 types 与 default 之间，
+    // 任何额外或乱序前置条件（browser、worker 等）都会改变解析优先级，一律拒绝。
+    const importKeys = Object.keys(esm ?? {});
+    const expectedImportKeys =
+      esm?.node === undefined ? ["types", "default"] : ["types", "node", "default"];
+    if (importKeys.join(",") !== expectedImportKeys.join(",")) {
+      throw new Error(
+        `${manifest.name}${subpath}: import 条件键顺序必须是 types → node? → default`,
+      );
+    }
+    if (Object.keys(cjs ?? {}).join(",") !== "types,default") {
+      throw new Error(`${manifest.name}${subpath}: require 条件键顺序必须是 types → default`);
+    }
     // 每个路径段必须非空；重复斜线会使源码定位变成包外绝对路径。
     if (!/^\.\/dist\/[\w-]+(?:\/[\w-]+)*\.js$/u.test(esm?.default ?? "")) {
       throw new Error(`${manifest.name}${subpath}: 无效的 ESM 产物目标`);

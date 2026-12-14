@@ -5,19 +5,19 @@
 安装可选 peer 依赖：
 
 ```bash
-pnpm add @axutils/common rxjs axios safe-stable-stringify spark-md5
+pnpm add @axutils/common rxjs axios
 ```
 
 不使用该子路径时无需安装 RxJS。Axios 默认适配器可用于浏览器、Node.js 和 Nuxt SSR。
 
 ## 公开导出与所有合法使用方式
 
-`@axutils/common/rxjs/http` 是 `package.json#exports` 中唯一的 RxJS HTTP 入口。它不是根入口的一部分；`@axutils/common` 不导出 `RxHttpClient`、`HttpRequestError` 或本节类型。该子路径静态使用 `rxjs`、`axios`、`safe-stable-stringify` 和 `spark-md5`：分别用于 Observable、HTTP 适配、稳定请求去重序列化和 MD5 压缩。
+`@axutils/common/rxjs/http` 是 `package.json#exports` 中唯一的 RxJS HTTP 入口。它不是根入口的一部分；`@axutils/common` 不导出 `RxHttpClient`、`HttpRequestError` 或本节类型。该子路径静态使用 `rxjs` 和 `axios`：分别用于 Observable 与 HTTP 适配；请求去重身份由库内部的无依赖哈希分桶与规范串全等比对生成，无需额外依赖。
 
-| `package.json#exports` 入口 | 运行时 API                                                                                                      | 命名类型                                                                                                                                                                                                                                                                                                                                                                                                                   | 所需 peer                                             |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `@axutils/common/rxjs/http` | `RxHttpClient`（`create`、`withTypes`、`request`、`get`、`post`、`put`、`patch`、`delete`）、`HttpRequestError` | `HttpMethod`、`HttpClientConfig`、`HttpClientOptions`、`HttpConfigFactory`、`HttpRequestOptions`、`HttpRequestConfig`、`HttpRequestContext`、`HttpRequestHeaders`、`HttpSuccess`、`HttpFailure`、`HttpResult`、`HttpErrorKind`、`HttpErrorInfo`、`HttpResponseTransformer`、`HttpErrorTransformer`、`HttpResponseResult`、`HttpResponseTypeMap`、`HttpMappedClientOptions`、`HttpTransformValue`、`HttpTypedClientFactory` | `rxjs`、`axios`、`safe-stable-stringify`、`spark-md5` |
-| `@axutils/common` (`.`)     | 不导出 RxJS HTTP API                                                                                            | 不导出上述类型                                                                                                                                                                                                                                                                                                                                                                                                             | 根入口无第三方运行时依赖                              |
+| `package.json#exports` 入口 | 运行时 API                                                                                                      | 命名类型                                                                                                                                                                                                                                                                                                                                                                                                                   | 所需 peer                |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `@axutils/common/rxjs/http` | `RxHttpClient`（`create`、`withTypes`、`request`、`get`、`post`、`put`、`patch`、`delete`）、`HttpRequestError` | `HttpMethod`、`HttpClientConfig`、`HttpClientOptions`、`HttpConfigFactory`、`HttpRequestOptions`、`HttpRequestConfig`、`HttpRequestContext`、`HttpRequestHeaders`、`HttpSuccess`、`HttpFailure`、`HttpResult`、`HttpErrorKind`、`HttpErrorInfo`、`HttpResponseTransformer`、`HttpErrorTransformer`、`HttpResponseResult`、`HttpResponseTypeMap`、`HttpMappedClientOptions`、`HttpTransformValue`、`HttpTypedClientFactory` | `rxjs`、`axios`          |
+| `@axutils/common` (`.`)     | 不导出 RxJS HTTP API                                                                                            | 不导出上述类型                                                                                                                                                                                                                                                                                                                                                                                                             | 根入口无第三方运行时依赖 |
 
 ESM 使用精确子路径导入全部运行时 API和类型：
 
@@ -53,7 +53,7 @@ CJS 使用同一精确子路径的 `require`：
 const { HttpRequestError, RxHttpClient } = require("@axutils/common/rxjs/http");
 ```
 
-UMD 构建把 RxJS、Axios、`safe-stable-stringify` 和 `spark-md5` 一并打包，浏览器侧使用全局对象；根入口不会加载这些 peer：
+UMD 构建把 RxJS 和 Axios 一并打包，浏览器侧使用全局对象；根入口不会加载这些 peer：
 
 ```js
 const client = new AxutilsCommon.RxHttpClient({
@@ -74,7 +74,7 @@ client.get("/health").subscribe({
 
 - `baseUrl`：相对 URL 的基础地址；绝对 URL 不拼接它。
 - `retryCount`：一次请求的总尝试次数，至少为 `1`；初始化配置失败时按同步选项重试。
-- `retryDelay`：重试或初始化重试之间的毫秒等待，必须是非负有限数。
+- `retryDelay`：重试或初始化重试之间的毫秒等待，必须是非负有限数。与 Promise 客户端不同，本客户端不设 `2_147_483_647` 毫秒上限以保留既有兼容范围；但浏览器与 Node.js 定时器用 32 位有符号整数表达毫秒延迟，超过该值存在溢出风险，实际等待可能远短于配置值，请勿在业务中依赖超大 `retryDelay`。
 - `timeout`：Axios 超时毫秒数，省略时沿用 Axios 默认值。
 - `dedupe`：是否合并同一时刻的稳定请求，默认 `true`。
 - `retryable`：是否启用请求级重试，默认 `true`。

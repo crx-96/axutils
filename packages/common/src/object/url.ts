@@ -82,14 +82,18 @@ export const objectToQuery = <T extends object>(
 
   for (const key of getSortedKeys(value, options?.sortKeys)) {
     const queryValue = value[key];
-    const values = Array.isArray(queryValue) ? queryValue : [queryValue];
-
-    for (const item of values) {
-      // 空数组自然不会进入此循环；开启过滤时，顶层和数组内部的空值都不写入。
-      if (filterNullish && (item === null || item === undefined)) {
-        continue;
+    // 数组展开为重复 key；标量直接写入，避免为单值分配临时数组。
+    if (Array.isArray(queryValue)) {
+      for (const item of queryValue) {
+        // 开启过滤时，顶层和数组内部的空值都不写入。
+        if (filterNullish && (item === null || item === undefined)) {
+          continue;
+        }
+        params.append(key, String(item));
       }
-      params.append(key, String(item));
+    } else if (filterNullish && (queryValue === null || queryValue === undefined)) {
+    } else {
+      params.append(key, String(queryValue));
     }
   }
 

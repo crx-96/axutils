@@ -48,7 +48,7 @@ export interface HttpClientConfig {
  * 客户端构造选项。
  *
  * `axiosInstance` 可注入浏览器、Node.js 或 Nuxt 使用方配置好的 Axios 实例；不传时使用 Axios 默认实例。
- * 使用本模块需要按需安装 `rxjs`、`axios`、`safe-stable-stringify` 和 `spark-md5`，安装命令见包 README。
+ * 使用本模块需要按需安装 `rxjs` 和 `axios`，安装命令见包 README。
  */
 export interface HttpClientOptions<
   F extends HttpResponseTransformer<C> | undefined = HttpResponseTransformer | undefined,

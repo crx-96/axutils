@@ -1,4 +1,3 @@
-import { stringify as stringifyScalar } from "safe-stable-stringify";
 import { stringifyBoxedValue } from "./boxed-value.js";
 import { resolveComparator } from "./sort-keys.js";
 import type { JsonStringifyOptions } from "./types.js";
@@ -16,12 +15,25 @@ export class JsonCircularReferenceError extends Error {
   }
 }
 
+/** 有界键名转义缓存：重复字段名消除重复 JSON.stringify 分配，超限整体清空保持上限。 */
+const ESCAPED_KEY_CACHE = new Map<string, string>();
+const ESCAPED_KEY_LIMIT = 2048;
+
+const escapeKey = (name: string): string => {
+  const cached = ESCAPED_KEY_CACHE.get(name);
+  if (cached !== undefined) return cached;
+  const escaped = JSON.stringify(name);
+  if (ESCAPED_KEY_CACHE.size >= ESCAPED_KEY_LIMIT) ESCAPED_KEY_CACHE.clear();
+  ESCAPED_KEY_CACHE.set(name, escaped);
+  return escaped;
+};
+
 /** 编码已执行 toJSON 的非数组对象。包装标量返回最终 JSON 片段，普通对象返回 undefined 以便继续遍历。 */
 const encodeBoxed = (value: object): string | undefined => {
   try {
     return stringifyBoxedValue(value);
   } catch (error) {
-    // 原生不支持 BigInt。只有确认接收者确有 BigInt 内部槽才使用 peer 的无损数字编码，
+    // 原生 JSON.stringify 不支持 BigInt。只有确认接收者确有 BigInt 内部槽才编码为完整十进制数字，
     // Number/String 包装值的用户转换错误仍原样传播，转换也不会重试。
     let bigint: bigint;
     try {
@@ -29,7 +41,7 @@ const encodeBoxed = (value: object): string | undefined => {
     } catch {
       throw error;
     }
-    return stringifyScalar(bigint);
+    return String(bigint);
   }
 };
 
@@ -102,10 +114,13 @@ export const jsonStringify = (
     if (item === null) return objectField && filterNullish ? undefined : "null";
     if (typeof item === "string") return JSON.stringify(item);
     if (typeof item !== "object") {
-      // peer 只编码标量，特别是 BigInt 的完整十进制数字。函数转换结果不再查找 toJSON。
+      // 原生编码标量，特别是 BigInt 的完整十进制数字。函数转换结果不再查找 toJSON。
       if (typeof item === "function" || typeof item === "symbol" || item === undefined)
         return undefined;
-      return stringifyScalar(item);
+      if (typeof item === "bigint") return String(item);
+      if (typeof item === "number")
+        return Number.isFinite(item) ? (Object.is(item, -0) ? "0" : String(item)) : "null";
+      return item ? "true" : "false";
     }
     const array = Array.isArray(item);
     if (!array) {
@@ -132,7 +147,7 @@ export const jsonStringify = (
       if (comparator) keys.sort(comparator);
       for (const name of keys) {
         const field = visit(Reflect.get(item, name), name, nextIndent, true);
-        if (field !== undefined) parts.push(`${JSON.stringify(name)}:${gap ? " " : ""}${field}`);
+        if (field !== undefined) parts.push(`${escapeKey(name)}:${gap ? " " : ""}${field}`);
       }
     }
     // 离开分支便允许兄弟字段再次展开相同引用。异常会结束本次调用，其局部集合随之释放。

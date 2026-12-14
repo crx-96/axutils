@@ -187,4 +187,116 @@ describe("rxjs/http 配置", () => {
     expect(context.calls).toBe(1);
     expect(context.configs[0]?.timeout).toBe(2_147_483_648);
   });
+
+  it("构造选项的 axiosInstance 变值 getter 只读取一次并保存首次实例", () => {
+    const instances: { request: () => undefined }[] = [];
+    let reads = 0;
+    const options = {
+      get axiosInstance() {
+        reads += 1;
+        const instance = { request: () => undefined };
+        instances.push(instance);
+        return instance;
+      },
+    };
+    const client = new RxHttpClient(options as never);
+    expect(reads).toBe(1);
+    expect((client as unknown as { axiosInstance: unknown }).axiosInstance).toBe(instances[0]);
+  });
+
+  it("axiosInstance 校验通过后 getter 再次访问抛错不影响构造", () => {
+    let reads = 0;
+    const options = {
+      get axiosInstance() {
+        reads += 1;
+        if (reads > 1) throw new TypeError("axiosInstance 不应被再次访问");
+        return { request: () => undefined };
+      },
+    };
+    expect(() => new RxHttpClient(options as never)).not.toThrow();
+    expect(reads).toBe(1);
+  });
+
+  it("axiosInstance 首字段非法时不访问后续回调字段", () => {
+    let transformHeadersReads = 0;
+    const options = {
+      get axiosInstance() {
+        return null;
+      },
+      get transformHeaders() {
+        transformHeadersReads += 1;
+        return () => undefined;
+      },
+    };
+    expect(() => new RxHttpClient(options as never)).toThrow("axiosInstance");
+    expect(transformHeadersReads).toBe(0);
+  });
+
+  it("回调字段变值 getter 只读取一次并保存首次值", () => {
+    const headersFns: unknown[] = [];
+    const options = {
+      get transformHeaders() {
+        const fn = () => undefined;
+        headersFns.push(fn);
+        return fn;
+      },
+    };
+    const client = new RxHttpClient(options as never);
+    expect(headersFns).toHaveLength(1);
+    expect((client as unknown as { transformHeaders: unknown }).transformHeaders).toBe(
+      headersFns[0],
+    );
+  });
+
+  it("前序回调非法时不访问后续回调字段", () => {
+    let transformResponseReads = 0;
+    const options = {
+      get transformHeaders(): unknown {
+        return null;
+      },
+      get transformResponse() {
+        transformResponseReads += 1;
+        return () => undefined;
+      },
+    };
+    expect(() => new RxHttpClient(options as never)).toThrow("transformHeaders");
+    expect(transformResponseReads).toBe(0);
+  });
+
+  it("同步选项的 baseUrl 变值 getter 在配置提取中只读取一次", () => {
+    let reads = 0;
+    const options = {
+      get baseUrl() {
+        reads += 1;
+        return reads === 1 ? "https://first.example.test" : "https://second.example.test";
+      },
+    };
+    const client = new RxHttpClient(options as never);
+    expect(reads).toBe(1);
+    expect((client as unknown as { baseConfig: HttpClientConfig }).baseConfig.baseUrl).toBe(
+      "https://first.example.test",
+    );
+  });
+
+  it("异步配置工厂返回的变值 getter 字段只读取一次", async () => {
+    const { context, instance } = createAxiosInstance((config) =>
+      Promise.resolve(response(config)),
+    );
+    let reads = 0;
+    const client = RxHttpClient.create(
+      () =>
+        of({
+          get baseUrl() {
+            reads += 1;
+            return reads === 1
+              ? "https://factory-first.example.test"
+              : "https://factory-second.example.test";
+          },
+        } as unknown as Partial<HttpClientConfig>),
+      { axiosInstance: instance },
+    );
+    await firstValueFrom(client.get("/factory-getter"));
+    expect(reads).toBe(1);
+    expect(context.configs[0]?.url).toBe("https://factory-first.example.test/factory-getter");
+  });
 });

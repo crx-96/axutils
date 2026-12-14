@@ -50,7 +50,7 @@ Node 缓存没有 `AxutilsCommon` UMD 用法；浏览器应使用 [通用缓存�
 
 - `expired`：默认过期时间，单位为秒；小于等于 `0` 表示不过期；非有限值抛 `TypeError`。
 - `prefix`：默认空字符串，用于隔离业务 key。
-- `key`：可选 key 处理函数，接收已经拼接 `prefix` 的字符串，返回值用于定位该前缀内的记录；同前缀内相同转换结果对应同一条记录。
+- `key`：可选 key 处理函数，接收已经拼接 `prefix` 的字符串，返回值用于定位该前缀内的记录；同前缀内相同转换结果对应同一条记录。转换结果在实例生命周期内缓存（`remove`/`clear` 后映射仍保留），长驻进程配合无界动态 key 需注意内存留存；不同业务 key 映射到同一物理键时会互相覆盖记录。
 
 ```ts
 import { StorageUtils } from "@axutils/common/node/object/storage";

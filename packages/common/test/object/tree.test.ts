@@ -125,4 +125,76 @@ describe("object/tree - findTreePath", () => {
     ])
       expect(() => Reflect.apply(findTreePath, undefined, args)).toThrow(TypeError);
   });
+
+  it("自定义变值迭代器命中时 next.value 只读取一次，路径与谓词入参引用一致", () => {
+    let reads = 0;
+    let matched: Branch | undefined;
+    const nodes: Branch[] = [];
+    const makeIterator = () => {
+      let finished = false;
+      const iterator = {
+        next: () => {
+          if (finished) return { done: true as const, value: undefined };
+          finished = true;
+          return {
+            done: false as const,
+            get value() {
+              reads += 1;
+              return { id: `only-${reads}` };
+            },
+          };
+        },
+        [Symbol.iterator]() {
+          return this;
+        },
+      };
+      return iterator;
+    };
+    // 变值迭代器故意模拟非标准迭代器，验证 next.value 读取次数而非完整数组协议。
+    nodes[Symbol.iterator] = makeIterator as unknown as () => ArrayIterator<Branch>;
+    const path = findTreePath(
+      nodes,
+      (node) => {
+        matched = node;
+        return true;
+      },
+      () => null,
+    );
+    expect(reads).toBe(1);
+    expect(path).toHaveLength(1);
+    expect(path[0]).toBe(matched);
+  });
+
+  it("自定义变值迭代器未命中时每节点 next.value 只读取一次", () => {
+    let reads = 0;
+    const nodes: Branch[] = [];
+    const makeIterator = () => {
+      let step = 0;
+      const iterator = {
+        next: () => {
+          step += 1;
+          if (step > 2) return { done: true as const, value: undefined };
+          return {
+            done: false as const,
+            get value() {
+              reads += 1;
+              return { id: `miss-${step}-${reads}` };
+            },
+          };
+        },
+        [Symbol.iterator]() {
+          return this;
+        },
+      };
+      return iterator;
+    };
+    nodes[Symbol.iterator] = makeIterator as unknown as () => ArrayIterator<Branch>;
+    const path = findTreePath(
+      nodes,
+      () => false,
+      () => null,
+    );
+    expect(path).toEqual([]);
+    expect(reads).toBe(2);
+  });
 });

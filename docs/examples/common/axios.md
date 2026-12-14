@@ -3,19 +3,19 @@
 本文档对应 `packages/common/src/axios/http`，公开路径为 `@axutils/common/axios/http`。它只依赖 Axios Promise，不会从该模块加载 RxJS；安装：
 
 ```bash
-pnpm add @axutils/common axios safe-stable-stringify spark-md5
+pnpm add @axutils/common axios
 ```
 
-`axios`、`safe-stable-stringify` 和 `spark-md5` 都是可选 peer 依赖，只有使用此 HTTP 子路径才需要安装。客户端默认使用 Axios 实例，也可以注入调用方配置好的实例。
+`axios` 是可选 peer 依赖，只有使用此 HTTP 子路径才需要安装。客户端默认使用 Axios 实例，也可以注入调用方配置好的实例。
 
 ## 公开导出与所有合法使用方式
 
-`@axutils/common/axios/http` 是 `package.json#exports` 中唯一的 Axios Promise HTTP 入口。它不是根入口的一部分，`PromiseHttpClient` 和本节类型只能从该精确子路径取得。该子路径静态使用 `axios`、`safe-stable-stringify` 和 `spark-md5`：前者提供 HTTP 实现和 Axios 类型，后两者用于请求去重键的稳定序列化与 MD5 压缩。
+`@axutils/common/axios/http` 是 `package.json#exports` 中唯一的 Axios Promise HTTP 入口。它不是根入口的一部分，`PromiseHttpClient` 和本节类型只能从该精确子路径取得。该子路径静态使用 `axios` 提供 HTTP 实现和 Axios 类型；请求去重身份由库内部的无依赖哈希分桶与规范串全等比对生成，无需额外依赖。
 
-| `package.json#exports` 入口  | 运行时 API                                                                                                     | 命名类型                                                                                                                                                                                                                                                                                                                                        | 所需 peer                                     |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `@axutils/common/axios/http` | `PromiseHttpClient`（`create`、`request`、`get`、`post`、`put`、`patch`、`delete`）、`PromiseHttpRequestError` | `PromiseHttpMethod`、`PromiseHttpClientConfig`、`PromiseHttpClientOptions`、`PromiseHttpConfigFactory`、`PromiseHttpRequestOptions`、`PromiseHttpRequestConfig`、`PromiseHttpSuccess`、`PromiseHttpFailure`、`PromiseHttpResult`、`PromiseHttpErrorKind`、`PromiseHttpErrorInfo`、`PromiseHttpResponseTransformer`、`PromiseHttpResponseResult` | `axios`、`safe-stable-stringify`、`spark-md5` |
-| `@axutils/common` (`.`)      | 不导出 Axios HTTP API                                                                                          | 不导出上述类型                                                                                                                                                                                                                                                                                                                                  | 根入口无第三方运行时依赖                      |
+| `package.json#exports` 入口  | 运行时 API                                                                                                     | 命名类型                                                                                                                                                                                                                                                                                                                                        | 所需 peer                |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `@axutils/common/axios/http` | `PromiseHttpClient`（`create`、`request`、`get`、`post`、`put`、`patch`、`delete`）、`PromiseHttpRequestError` | `PromiseHttpMethod`、`PromiseHttpClientConfig`、`PromiseHttpClientOptions`、`PromiseHttpConfigFactory`、`PromiseHttpRequestOptions`、`PromiseHttpRequestConfig`、`PromiseHttpSuccess`、`PromiseHttpFailure`、`PromiseHttpResult`、`PromiseHttpErrorKind`、`PromiseHttpErrorInfo`、`PromiseHttpResponseTransformer`、`PromiseHttpResponseResult` | `axios`                  |
+| `@axutils/common` (`.`)      | 不导出 Axios HTTP API                                                                                          | 不导出上述类型                                                                                                                                                                                                                                                                                                                                  | 根入口无第三方运行时依赖 |
 
 ESM 使用精确子路径导入全部运行时 API：
 
@@ -44,7 +44,7 @@ CJS 使用同一精确子路径的 `require`：
 const { PromiseHttpClient, PromiseHttpRequestError } = require("@axutils/common/axios/http");
 ```
 
-类型中引用 Axios 配置的 `PromiseHttpClientOptions`、`PromiseHttpRequestOptions` 和 `PromiseHttpRequestConfig` 仍然只从本子路径导入；它们不会被根入口重新导出。UMD 构建把 Axios、`safe-stable-stringify` 和 `spark-md5` 一并打包，浏览器侧使用全局对象：
+类型中引用 Axios 配置的 `PromiseHttpClientOptions`、`PromiseHttpRequestOptions` 和 `PromiseHttpRequestConfig` 仍然只从本子路径导入；它们不会被根入口重新导出。UMD 构建把 Axios 一并打包，浏览器侧使用全局对象：
 
 ```js
 const client = new AxutilsCommon.PromiseHttpClient({

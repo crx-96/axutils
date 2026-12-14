@@ -41,27 +41,32 @@ export class Md5 {
    * 返回摘要对应的 16 字节数组。
    */
   toBytes(): number[] {
-    if (this.digestBytes === null) {
-      // 先处理尾部孤立代理项，再固定摘要，后续读取仅复制缓存。
-      this.inputStream.flush();
-      this.digestBytes = [...this.instance.digest()];
-    }
-
-    return [...this.digestBytes];
+    return [...this.ensureDigest()];
   }
 
   /**
    * 返回摘要的小写十六进制字符串。
    */
   toHex(): string {
-    return bytesToHex(this.toBytes());
+    // 直接复用已校验缓存，不再经 toBytes 的副本分配。
+    return bytesToHex(this.ensureDigest());
   }
 
   /**
    * 返回摘要的标准 base64 字符串。
    */
   toBase64(): string {
-    return bytesToBase64(this.toBytes());
+    return bytesToBase64(this.ensureDigest());
+  }
+
+  /** 生成并固定摘要缓存；后续读取通过 toBytes 复制，编码输出复用原缓存。 */
+  private ensureDigest(): number[] {
+    if (this.digestBytes === null) {
+      // 先处理尾部孤立代理项，再固定摘要，后续读取仅复制缓存。
+      this.inputStream.flush();
+      this.digestBytes = [...this.instance.digest()];
+    }
+    return this.digestBytes;
   }
 }
 

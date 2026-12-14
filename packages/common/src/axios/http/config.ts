@@ -1,3 +1,11 @@
+import {
+  normalizeCommonFields,
+  normalizeNonNegativeNumber as normalizeNonNegativeNumberWithPolicy,
+  normalizeOptionalTimeout as normalizeOptionalTimeoutWithPolicy,
+  normalizePositiveInteger as normalizePositiveIntegerWithPolicy,
+  pickDefinedFields,
+  validateSignalShape,
+} from "../../internal/http/config.js";
 import { HTTP_METHODS, assertObject, resolveUrl } from "../../internal/http/primitives.js";
 import type {
   PromiseHttpClientConfig,
@@ -17,28 +25,22 @@ const DEFAULT_CONFIG: PromiseHttpClientConfig = {
   retryNonIdempotent: false,
 };
 
-// 限制误配置造成的请求风暴；100 次已覆盖正常业务重试场景，同时保持失败可控。
-const MAX_RETRY_COUNT = 100;
-
-// 浏览器和 Node.js 定时器使用 32 位有符号整数表达毫秒延迟，超过该值可能溢出。
-const MAX_TIMER_DELAY = 2_147_483_647;
+/** Promise 客户端保留既有重试上限与安全整数、完整监听接口的严格校验差异。 */
+const POLICY = { maxDelay: 2_147_483_647, maxRetryCount: 100, requireSafeInteger: true };
 
 /** 仅提取同步配置，避免把 Axios 实例意外合并进异步配置对象。 */
 export const getConfigOptions = (
   options: PromiseHttpClientOptions,
-): Partial<PromiseHttpClientConfig> => {
-  const config: Partial<PromiseHttpClientConfig> = {};
-  if (options.baseUrl !== undefined) config.baseUrl = options.baseUrl;
-  if (options.retryCount !== undefined) config.retryCount = options.retryCount;
-  if (options.retryDelay !== undefined) config.retryDelay = options.retryDelay;
-  if (options.timeout !== undefined) config.timeout = options.timeout;
-  if (options.dedupe !== undefined) config.dedupe = options.dedupe;
-  if (options.retryable !== undefined) config.retryable = options.retryable;
-  if (options.retryNonIdempotent !== undefined) {
-    config.retryNonIdempotent = options.retryNonIdempotent;
-  }
-  return config;
-};
+): Partial<PromiseHttpClientConfig> =>
+  pickDefinedFields(options, [
+    "baseUrl",
+    "retryCount",
+    "retryDelay",
+    "timeout",
+    "dedupe",
+    "retryable",
+    "retryNonIdempotent",
+  ] as const);
 
 export const normalizeRequestOptions = (
   options: PromiseHttpRequestOptions | undefined,
@@ -49,80 +51,27 @@ export const normalizeRequestOptions = (
 };
 
 export const validateSignal = (signal: unknown): void => {
-  if (signal === undefined) return;
-  const candidate = signal as {
-    aborted?: unknown;
-    addEventListener?: unknown;
-    removeEventListener?: unknown;
-  };
-  if (
-    typeof signal !== "object" ||
-    signal === null ||
-    typeof candidate.aborted !== "boolean" ||
-    typeof candidate.addEventListener !== "function" ||
-    typeof candidate.removeEventListener !== "function"
-  ) {
-    throw new TypeError("signal 必须是 AbortSignal");
-  }
+  validateSignalShape(signal, true);
 };
 
-export const normalizePositiveInteger = (
-  value: unknown,
-  fallback: number,
-  name: string,
-): number => {
-  const result = value === undefined ? fallback : value;
-  if (typeof result !== "number" || !Number.isSafeInteger(result) || result < 1) {
-    throw new TypeError(`${name} 必须是大于等于 1 的整数`);
-  }
-  if (result > MAX_RETRY_COUNT) {
-    throw new RangeError(`${name} 不能超过 ${MAX_RETRY_COUNT}`);
-  }
-  return result;
-};
+export const normalizePositiveInteger = (value: unknown, fallback: number, name: string): number =>
+  normalizePositiveIntegerWithPolicy(value, fallback, name, POLICY);
 
 export const normalizeNonNegativeNumber = (
   value: unknown,
   fallback: number,
   name: string,
-): number => {
-  const result = value === undefined ? fallback : value;
-  if (typeof result !== "number" || !Number.isFinite(result) || result < 0) {
-    throw new TypeError(`${name} 必须是大于等于 0 的有限数字`);
-  }
-  if (result > MAX_TIMER_DELAY) {
-    throw new RangeError(`${name} 不能超过 ${MAX_TIMER_DELAY} 毫秒`);
-  }
-  return result;
-};
+): number => normalizeNonNegativeNumberWithPolicy(value, fallback, name, POLICY);
 
-export const normalizeOptionalTimeout = (value: unknown, name: string): number | undefined => {
-  if (value === undefined) return undefined;
-  return normalizeNonNegativeNumber(value, 0, name);
-};
+export const normalizeOptionalTimeout = (value: unknown, name: string): number | undefined =>
+  normalizeOptionalTimeoutWithPolicy(value, name, POLICY);
 
 export const normalizeConfig = (
   config: Partial<PromiseHttpClientConfig>,
 ): PromiseHttpClientConfig => {
-  const baseUrl = config.baseUrl === undefined ? DEFAULT_CONFIG.baseUrl : config.baseUrl;
-  if (typeof baseUrl !== "string") throw new TypeError("baseUrl 必须是字符串");
-
-  const dedupe = config.dedupe === undefined ? DEFAULT_CONFIG.dedupe : config.dedupe;
-  if (typeof dedupe !== "boolean") throw new TypeError("dedupe 必须是布尔值");
-  const retryable = config.retryable === undefined ? DEFAULT_CONFIG.retryable : config.retryable;
-  if (typeof retryable !== "boolean") throw new TypeError("retryable 必须是布尔值");
-  const retryNonIdempotent =
-    config.retryNonIdempotent === undefined
-      ? DEFAULT_CONFIG.retryNonIdempotent
-      : config.retryNonIdempotent;
-  if (typeof retryNonIdempotent !== "boolean") {
-    throw new TypeError("retryNonIdempotent 必须是布尔值");
-  }
-
+  const common = normalizeCommonFields(config, DEFAULT_CONFIG);
   const result: PromiseHttpClientConfig = {
-    baseUrl,
-    dedupe,
-    retryable,
+    ...common,
     retryCount: normalizePositiveInteger(
       config.retryCount,
       DEFAULT_CONFIG.retryCount,
@@ -133,7 +82,6 @@ export const normalizeConfig = (
       DEFAULT_CONFIG.retryDelay,
       "retryDelay",
     ),
-    retryNonIdempotent,
   };
   const timeout = normalizeOptionalTimeout(config.timeout, "timeout");
   if (timeout !== undefined) result.timeout = timeout;

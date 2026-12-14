@@ -99,4 +99,35 @@ describe("platform", () => {
     mutableGlobal.importScripts = () => {};
     expect(isWebWorker()).toBe(true);
   });
+
+  it("isWebWorker 对变值 self getter 只读取一次且不抛异常", () => {
+    let reads = 0;
+    Object.defineProperty(mutableGlobal, "self", {
+      configurable: true,
+      get() {
+        reads += 1;
+        return reads === 1 ? {} : null;
+      },
+    });
+    mutableGlobal.importScripts = () => {};
+    // 旧实现第二次读取 self 得到 null 并访问 .window 抛 TypeError。
+    expect(() => isWebWorker()).not.toThrow();
+    expect(isWebWorker()).toBe(false);
+    expect(reads).toBe(2);
+  });
+
+  it("isWebWorker 单次调用保存同一 self 值参与全部判断", () => {
+    const seen: unknown[] = [];
+    Object.defineProperty(mutableGlobal, "self", {
+      configurable: true,
+      get() {
+        const value = { window: undefined };
+        seen.push(value);
+        return value;
+      },
+    });
+    mutableGlobal.importScripts = () => {};
+    expect(isWebWorker()).toBe(true);
+    expect(seen).toHaveLength(1);
+  });
 });

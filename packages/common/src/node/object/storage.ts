@@ -1,7 +1,13 @@
-import { normalizeExpired, toExpiresAt } from "../../object/storage/record.js";
+import {
+  type InternalStorageKeyHandler,
+  type KeyResolver,
+  normalizeExpired,
+  resolveStorageKey,
+  toExpiresAt,
+} from "../../internal/storage/key-resolver.js";
 
 /** Node 端缓存 key 处理函数。 */
-export type StorageKeyHandler = (key: string) => string;
+export type StorageKeyHandler = InternalStorageKeyHandler;
 
 /** Node 端缓存配置；不包含浏览器的 `type` 参数。 */
 export interface StorageOptions {
@@ -42,9 +48,7 @@ const memoryStorage = new Map<string, Namespace>();
 export class StorageUtils<Key extends string = string> {
   declare private readonly expired: number;
   declare private readonly prefix: string;
-  declare private readonly keyResolver:
-    | { cache: Map<string, string>; handler: StorageKeyHandler }
-    | undefined;
+  declare private readonly keyResolver: KeyResolver | undefined;
 
   constructor(options: StorageOptions = {}) {
     this.expired = normalizeExpired(options.expired);
@@ -152,16 +156,6 @@ export class StorageUtils<Key extends string = string> {
 
   /** 转换结果在当前命名空间内定位记录，并在实例生命周期内复用。 */
   private getStorageKey(key: Key): string {
-    if (this.keyResolver === undefined) {
-      return this.prefix + key;
-    }
-    const cached = this.keyResolver.cache.get(key);
-    if (cached !== undefined) {
-      return cached;
-    }
-
-    const storageKey = this.keyResolver.handler(this.prefix + key);
-    this.keyResolver.cache.set(key, storageKey);
-    return storageKey;
+    return resolveStorageKey(this.keyResolver, this.prefix, key);
   }
 }

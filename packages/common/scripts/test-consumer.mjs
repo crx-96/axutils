@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { cp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -33,6 +33,10 @@ const node18TypesDir = dirname(require.resolve("node18-types/package.json"));
 const linkType = process.platform === "win32" ? "junction" : "dir";
 // 控制并发子进程总数，兼顾多核吞吐与低核 CI 环境的稳定性。
 const concurrency = Math.min(Math.max(availableParallelism(), 4), 12);
+// runtime-only 跳过开发态类型检查与浏览器打包，专供 CI 的目标 Node 18 车道复用已验证产物。
+const runtimeOnly = process.argv.includes("--runtime-only");
+// 全量模式把 tarball 解包目录与根入口浏览器 bundle 输出到该目录；runtime-only 优先复用，缺失时回退本地构建。
+const cacheDir = process.env.AXUTILS_CONSUMER_CACHE_DIR || "";
 
 /** 创建受控并发调度器，限制同时运行的子进程或构建任务数。 */
 function createLimiter(limit) {
@@ -90,8 +94,8 @@ function runAsync(command, args, cwd, env = process.env) {
 const limit = createLimiter(concurrency);
 const runLimited = (command, args, cwd, env) => limit(() => runAsync(command, args, cwd, env));
 
-/** 校验单组最小 peer 集合下的运行时、混合加载、浏览器分块及双格式声明消费。 */
-async function verifyGroup({ dependencies, index, packed, subpaths }) {
+/** 准备单组 fixture：挂载最小 peer、写入运行时脚本、声明与 tsconfig；不启动任何检查子进程。 */
+async function prepareGroup({ dependencies, index, packed, subpaths }) {
   const fixture = join(temporary, `consumer-${index}`);
   const modules = join(fixture, "node_modules");
   await mkdir(join(modules, "@axutils"), { recursive: true });
@@ -177,45 +181,73 @@ async function verifyGroup({ dependencies, index, packed, subpaths }) {
 
   // NODE_PATH 不能给 CJS 偷渡 peer；ESM 本身不使用 NODE_PATH。
   const env = { ...process.env, NODE_PATH: "" };
+  return { dependencies, env, fixture, index, subpaths, typeFiles };
+}
+
+/** 在就绪 fixture 上启动全部检查；runtime-only 跳过开发态类型检查，浏览器分块可复用已构建产物。 */
+async function runGroupChecks({
+  dependencies,
+  subpaths,
+  fixture,
+  env,
+  typeFiles,
+  runtimeOnly,
+  cachedBundle,
+}) {
+  const names = subpaths.map((key) => (key === "." ? manifest.name : manifest.name + key.slice(1)));
   // 较慢的混合加载与 ESM 入口先入队，降低并发尾延迟。
   const checks = [
     runLimited(runtime, ["mixed.mjs", "esm", ...names], fixture, env),
     runLimited(runtime, ["mixed.mjs", "cjs", ...names], fixture, env),
     runLimited(runtime, [join(fixture, "runtime.mjs")], fixture, env),
     runLimited(runtime, [join(fixture, "runtime.cjs")], fixture, env),
-    // 保持默认类型检查先于挂载 @types/node，避免影响 DOM 声明检查隔离性。
-    (async () => {
-      await runLimited(process.execPath, [tsc, "-p", join(fixture, "tsconfig.json")], fixture, env);
-      if (!dependencies.includes("axios")) return;
-      // 用真正的 Node 18 声明替代开发机的 Node 26 类型，严格禁止 DOM 混入。
-      const typeRoot = join(modules, "@types");
-      await mkdir(typeRoot);
-      await Promise.all([
-        symlink(node18TypesDir, join(typeRoot, "node"), linkType),
-        writeFile(
-          join(fixture, "node-only.ts"),
-          "// @ts-expect-error Node 18 未声明浏览器文档\nvoid document;\n// @ts-expect-error Node 18 未声明浏览器窗口\nvoid window;\n",
-        ),
-        writeFile(
-          join(fixture, "node18.json"),
-          JSON.stringify({
-            compilerOptions: {
-              lib: ["ES2020"],
-              types: ["node"],
-            },
-            extends: "./tsconfig.json",
-            files: [...typeFiles, "node-only.ts"],
-          }),
-        ),
-      ]);
-      await runLimited(process.execPath, [tsc, "-p", join(fixture, "node18.json")], fixture, env);
-    })(),
   ];
+  if (!runtimeOnly) {
+    // 保持默认类型检查先于挂载 @types/node，避免影响 DOM 声明检查隔离性。
+    checks.push(
+      (async () => {
+        await runLimited(
+          process.execPath,
+          [tsc, "-p", join(fixture, "tsconfig.json")],
+          fixture,
+          env,
+        );
+        if (!dependencies.includes("axios")) return;
+        // 用真正的 Node 18 声明替代开发机的 Node 26 类型，严格禁止 DOM 混入。
+        const typeRoot = join(fixture, "node_modules", "@types");
+        await mkdir(typeRoot);
+        await Promise.all([
+          symlink(node18TypesDir, join(typeRoot, "node"), linkType),
+          writeFile(
+            join(fixture, "node-only.ts"),
+            "// @ts-expect-error Node 18 未声明浏览器文档\nvoid document;\n// @ts-expect-error Node 18 未声明浏览器窗口\nvoid window;\n",
+          ),
+          writeFile(
+            join(fixture, "node18.json"),
+            JSON.stringify({
+              compilerOptions: {
+                lib: ["ES2020"],
+                types: ["node"],
+              },
+              extends: "./tsconfig.json",
+              files: [...typeFiles, "node-only.ts"],
+            }),
+          ),
+        ]);
+        await runLimited(process.execPath, [tsc, "-p", join(fixture, "node18.json")], fixture, env);
+      })(),
+    );
+  }
 
   if (subpaths.includes(".")) {
     checks.push(
       (async () => {
-        await limit(() => buildBrowserConsumer(fixture));
+        if (cachedBundle) {
+          // runtime-only 复用开发车道构建的浏览器 bundle，跳过 vite build 仅验证目标 Node 下的分块执行。
+          await cp(cachedBundle, join(fixture, "bundle"), { recursive: true });
+        } else {
+          await limit(() => buildBrowserConsumer(fixture));
+        }
         await runLimited(
           runtime,
           [
@@ -238,19 +270,29 @@ async function verifyGroup({ dependencies, index, packed, subpaths }) {
 
 try {
   // 临时目录位于 workspace 外，防止缺失 peer 被祖先 node_modules 偶然补齐。
-  const executable = process.env.npm_execpath;
-  if (!executable) throw new Error("请通过 pnpm test:consumer 执行打包消费验证");
-  const archive = join(temporary, "common.tgz");
-  const useNode = /\.[cm]?js$/u.test(executable);
-  await runAsync(
-    useNode ? process.execPath : executable,
-    [...(useNode ? [executable] : []), "pack", "--out", archive],
-    packageRoot,
-    { ...process.env, npm_config_cache: join(temporary, "npm-cache") },
-  );
-  // 使用相对路径，避免 GNU tar 将 Windows 盘符解析为远程主机。
-  await runAsync("tar", ["-xf", "common.tgz"], temporary);
-  const packed = join(temporary, "package");
+  const cachePackage = cacheDir ? join(cacheDir, "package") : "";
+  // 仅 runtime-only 复用开发车道输出的解包产物；全量模式必须重新打包验证当前产物，
+  // 缓存缺失时回退本地打包，保证单独执行仍然可用。
+  const packed =
+    runtimeOnly && cacheDir && existsSync(join(cachePackage, "package.json"))
+      ? cachePackage
+      : await (async () => {
+          // 打包步骤需要 pnpm 提供自身路径；runtime-only 命中缓存时不执行本分支。
+          const executable = process.env.npm_execpath;
+          if (!executable) throw new Error("请通过 pnpm test:consumer 执行打包消费验证");
+          if (runtimeOnly) console.log("runtime-only：缓存缺失，回退本地打包与构建");
+          const archive = join(temporary, "common.tgz");
+          const useNode = /\.[cm]?js$/u.test(executable);
+          await runAsync(
+            useNode ? process.execPath : executable,
+            [...(useNode ? [executable] : []), "pack", "--out", archive],
+            packageRoot,
+            { ...process.env, npm_config_cache: join(temporary, "npm-cache") },
+          );
+          // 使用相对路径，避免 GNU tar 将 Windows 盘符解析为远程主机。
+          await runAsync("tar", ["-xf", "common.tgz"], temporary);
+          return join(temporary, "package");
+        })();
   const [noticesRaw, umd, sourcemapRaw, licenseText] = await Promise.all([
     readFile(join(packed, "dist/THIRD-PARTY-LICENSES.json"), "utf8"),
     readFile(join(packed, manifest.unpkg), "utf8"),
@@ -290,17 +332,62 @@ try {
     dependencies.length;
   const scheduled = [...groupList].sort((a, b) => weight(b) - weight(a));
   const outputByIndex = new Array(groupList.length);
+  const timings = groupList.map((group) => ({
+    checksMs: 0,
+    label: group.subpaths.join("/"),
+    prepareMs: 0,
+  }));
+  // 仅 runtime-only 复用浏览器 bundle；全量模式必须重新构建以执行构建期断言。
+  const cachedBundle =
+    runtimeOnly && cacheDir && existsSync(join(cacheDir, "bundle", "main.mjs"))
+      ? join(cacheDir, "bundle")
+      : "";
+  if (runtimeOnly && !cachedBundle)
+    console.log("runtime-only：浏览器 bundle 缓存缺失，回退本地构建");
+  let rootFixture = "";
+  // 并行准备 fixture，就绪即提交检查（保持原调度的 IO 并行收益）。
+  // 实测记录：串行 prepare 流水线（严格权重入队）反而恶化约 54%（中位 4584ms→7077ms），
+  // 依 T22 验收标准回退；权重排序仅保留为计时报告的对照信息。
+  const launched = scheduled.map(async (group) => {
+    const preparedAt = performance.now();
+    const context = await prepareGroup({ ...group, packed });
+    timings[group.index].prepareMs = Math.round(performance.now() - preparedAt);
+    const checksAt = performance.now();
+    const cachedBundleForGroup = group.subpaths.includes(".") ? cachedBundle : "";
+    const line = await runGroupChecks({
+      ...context,
+      cachedBundle: cachedBundleForGroup,
+      runtimeOnly,
+    });
+    timings[group.index].checksMs = Math.round(performance.now() - checksAt);
+    outputByIndex[group.index] = line;
+    // 记录根入口组的 fixture，供全量模式输出浏览器 bundle 缓存。
+    if (group.subpaths.includes(".")) rootFixture = context.fixture;
+  });
   // 等待所有并发组子进程退出后再释放临时目录，避免 Windows 下句柄占用导致清理失败。
-  const results = await Promise.allSettled(
-    scheduled.map(async (group) => {
-      outputByIndex[group.index] = await verifyGroup({ ...group, packed });
-    }),
-  );
+  const results = await Promise.allSettled(launched);
   for (const line of outputByIndex) {
     if (line) console.log(line);
   }
+  for (const timing of timings) {
+    console.log(
+      `调度耗时 ${timing.label}: prepare=${timing.prepareMs}ms checks=${timing.checksMs}ms`,
+    );
+  }
   const failed = results.find((item) => item.status === "rejected");
   if (failed) throw failed.reason;
+  // 全部检查通过后才输出缓存：失败的运行不得污染供 CI 复用的产物。
+  if (cacheDir && !runtimeOnly) {
+    if (existsSync(packed)) {
+      await rm(cachePackage, { force: true, recursive: true });
+      await cp(packed, cachePackage, { recursive: true });
+    }
+    if (rootFixture && existsSync(join(rootFixture, "bundle"))) {
+      // 全量模式输出根入口浏览器 bundle，供 runtime-only 车道复用分块执行。
+      await rm(join(cacheDir, "bundle"), { force: true, recursive: true });
+      await cp(join(rootFixture, "bundle"), join(cacheDir, "bundle"), { recursive: true });
+    }
+  }
 } finally {
   rmSync(temporary, { force: true, maxRetries: 3, recursive: true });
 }

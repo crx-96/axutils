@@ -9,10 +9,10 @@ import {
   type PromiseHttpClientOptions,
   PromiseHttpRequestError,
   type PromiseHttpSuccess,
-} from "../src/axios/http.js";
-import { HttpRequestError, RxHttpClient } from "../src/rxjs/http.js";
-import { createAxiosInstance, response } from "./helpers/http/adapter.js";
-import { deferred } from "./helpers/http/deferred.js";
+} from "../../src/axios/http.js";
+import { HttpRequestError, RxHttpClient } from "../../src/rxjs/http.js";
+import { createAxiosInstance, response } from "../helpers/http/adapter.js";
+import { deferred } from "../helpers/http/deferred.js";
 
 type ClientKind = "Promise" | "RxJS";
 

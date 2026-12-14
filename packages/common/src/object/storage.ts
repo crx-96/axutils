@@ -1,9 +1,14 @@
+import {
+  type InternalStorageKeyHandler,
+  type KeyResolver,
+  normalizeExpired,
+  resolveStorageKey,
+} from "../internal/storage/key-resolver.js";
 import { type StorageBackend, resolveStorage } from "./storage/backend.js";
 import {
   CURRENT_STORAGE_MARKER,
   STORAGE_RECORD_MARKER,
   type StorageRecord,
-  normalizeExpired,
   parseStorageRecord,
   serializeStorageRecord,
   toExpiresAt,
@@ -19,7 +24,7 @@ export type StorageType = "local" | "session";
  * 缓存 key 处理函数。
  * 调用时收到的参数已经包含 `prefix`，返回值参与构造底层存储 key。
  */
-export type StorageKeyHandler = (key: string) => string;
+export type StorageKeyHandler = InternalStorageKeyHandler;
 
 /** 通用缓存配置；浏览器端额外支持 `type`。 */
 export interface StorageOptions {
@@ -48,9 +53,7 @@ export class StorageUtils<Key extends string = string> {
   declare private readonly expired: number;
   declare private readonly prefix: string;
   declare private readonly storage: StorageBackend;
-  declare private readonly keyResolver:
-    | { cache: Map<string, string>; handler: StorageKeyHandler }
-    | undefined;
+  declare private readonly keyResolver: KeyResolver | undefined;
 
   constructor(options: StorageOptions = {}) {
     this.expired = normalizeExpired(options.expired);
@@ -232,16 +235,6 @@ export class StorageUtils<Key extends string = string> {
    * key 处理函数收到的是 `prefix + key`，保持有状态处理函数的映射稳定。
    */
   private getStorageKey(key: Key): string {
-    if (this.keyResolver === undefined) {
-      return this.prefix + key;
-    }
-    const cached = this.keyResolver.cache.get(key);
-    if (cached !== undefined) {
-      return cached;
-    }
-
-    const storageKey = this.keyResolver.handler(this.prefix + key);
-    this.keyResolver.cache.set(key, storageKey);
-    return storageKey;
+    return resolveStorageKey(this.keyResolver, this.prefix, key);
   }
 }

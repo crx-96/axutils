@@ -32,6 +32,17 @@ Windows 中文路径中，若 `pnpm exec` 找不到工具，先核对本地安�
 
 `EPERM`、`EACCES`、临时缓存 rename 失败或子进程无法启动，要结合目标路径、进程、沙箱和权限证据判断。若测试尚未加载，不能把全部 suite 失败记成业务断言失败；在授权环境中复核同一测试，不用修改断言、关闭校验或重装全局工具来掩盖环境限制。
 
+## 门禁脚本失败（覆盖率与体积预算）
+
+- `test:coverage:check` 退出非零：某指标低于 `scripts/baselines/coverage-baseline.json`。先确认 `coverage/coverage-summary.json` 来自最近一次 `pnpm test:coverage`，陈旧报告会误报；确认是新改动拉低覆盖率时补测，基线上调须伴随真实补测并遵循只升不降。基线标记 provisional 时 CI 对应步骤不阻断。
+- `check-size` 退出非零：某入口 gzip 超出 `scripts/baselines/size-budget.json` 上限。check-size 按"入口可达集合"口径测量，新增相对导入会让重导出 stub 背后的实现 chunk 计入该入口；核对膨胀来源是真实回归还是模块拆分的注册开销。provisional 阶段重设基线须在 note 注明缘由，并同步收紧实际变小的入口；预算上限只降不升。
+
+## test:consumer 缓存异常
+
+- `AXUTILS_CONSUMER_CACHE_DIR` 指向非空旧目录时，全量模式会重新 `pnpm pack` 与浏览器构建并清空旧子目录，属预期行为；`--runtime-only` 命中缓存直接复用，缺失时回退本地打包构建并打印提示。
+- 全量模式报 `npm pack` 相关错误时，确认经由 pnpm 运行（依赖 `npm_execpath`）；命中缓存的 `--runtime-only` 可用 node 直接运行。
+- 缓存只在全部检查通过后写入；删除缓存目录即可恢复完整打包验证。
+
 ## 编辑器与命令行诊断不一致
 
 仓库保留根目录与 common 包的 VS Code/Zed 工作区配置，便于两种打开方式使用相同本地工具。配置只作用于工作区，不要求使用特定编辑器。

@@ -10,9 +10,14 @@ import {
   SAFE_RETRY_METHODS,
   assertObject,
   canReplayRequestBody,
+  resolveAxiosInstance,
   snapshotRequestInput,
 } from "../../internal/http/primitives.js";
-import { type TransportSnapshot, snapshotTransport } from "../../internal/http/request-identity.js";
+import { InFlightRegistry } from "../../internal/http/request-identity.js";
+import {
+  type TransportSnapshot,
+  snapshotTransport,
+} from "../../internal/http/transport-snapshot.js";
 import { createCancellationError, raceWithSignal, throwIfAborted, waitForDelay } from "./abort.js";
 import {
   getConfigOptions,
@@ -46,8 +51,7 @@ type TransportRequest<D> = ResolvedRequest<D> & {
 /**
  * 跨浏览器、Node.js 与 Nuxt 的 Axios Promise HTTP 客户端。
  *
- * 使用本类需要安装 `axios`、`safe-stable-stringify` 和 `spark-md5`：
- * `pnpm add axios safe-stable-stringify spark-md5`。本文件不导入 RxJS。
+ * 使用本类需要安装 `axios`：`pnpm add axios`。本文件不导入 RxJS。
  */
 export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = object> {
   /** 所有网络尝试使用的 Axios 传输实例。 */
@@ -63,7 +67,7 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
   /** 所有首请求共享的初始化 Promise，不绑定单个调用方的取消信号。 */
   declare private configLoading: Promise<PromiseHttpClientConfig> | undefined;
   /** 按最终传输身份共享的进行中请求，完成或失败后清除。 */
-  declare private readonly inFlight: Map<string, Promise<PromiseHttpSuccess<unknown>>>;
+  declare private readonly inFlight: InFlightRegistry<Promise<PromiseHttpSuccess<unknown>>>;
   /** 每个调用方在解析配置后独立执行的请求头转换。 */
   declare private readonly transformHeaders: PromiseHttpClientOptions["transformHeaders"];
   /** 网络重试和共享传输之外的成功结果转换。 */
@@ -85,25 +89,22 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
   constructor(options: PromiseHttpClientOptions = {}, configFactory?: PromiseHttpConfigFactory) {
     // 构造时只校验并保存传输、配置和回调，不触发业务工厂或网络请求。
     assertObject(options, "PromiseHttpClientOptions 必须是对象");
-    if (options.axiosInstance === undefined) {
-      this.axiosInstance = axios;
-    } else {
-      if (options.axiosInstance === null || typeof options.axiosInstance.request !== "function") {
-        throw new TypeError("axiosInstance 必须提供 request 方法");
-      }
-      this.axiosInstance = options.axiosInstance;
-    }
+    // 每个选项字段仅读取一次，校验与保存使用同一局部值，避免变值 getter 产生不一致状态。
+    this.axiosInstance = resolveAxiosInstance(options.axiosInstance, axios);
 
-    // 回调的形状在构造期校验，业务执行错误则留在相应请求的错误通道。
-    for (const name of ["transformHeaders", "transformResponse"] as const) {
-      if (options[name] !== undefined && typeof options[name] !== "function") {
-        throw new TypeError(`${name} 必须是函数`);
-      }
+    // 回调逐字段“读取→校验→保存”，保持原首错短路顺序且每个 getter 只访问一次。
+    const transformHeaders = options.transformHeaders;
+    if (transformHeaders !== undefined && typeof transformHeaders !== "function") {
+      throw new TypeError("transformHeaders 必须是函数");
     }
-    this.transformHeaders = options.transformHeaders;
-    this.transformResponse = options.transformResponse;
+    this.transformHeaders = transformHeaders;
+    const transformResponse = options.transformResponse;
+    if (transformResponse !== undefined && typeof transformResponse !== "function") {
+      throw new TypeError("transformResponse 必须是函数");
+    }
+    this.transformResponse = transformResponse;
     // 仅无工厂时立即缓存同步配置，其余初始化由第一次请求惰性启动。
-    this.inFlight = new Map();
+    this.inFlight = new InFlightRegistry();
     this.baseConfig = normalizeConfig(getConfigOptions(options));
     this.configRetryCount = this.baseConfig.retryCount;
     this.configFactory = configFactory;
@@ -148,7 +149,8 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
       // 等待配置时取消的调用已退出，不能再执行其请求头回调。
       throwIfAborted(input.signal);
       const request = this.resolveRequest(clientConfig, input);
-      const key = getDedupeKey(request, request.transport.identity);
+      // 惰性描述传输默认项：不可共享或无重试的请求不执行默认项序列化。
+      const key = getDedupeKey(request, request.transport.describeDefaults);
       if (key === undefined) return this.executeRequest<T, D>(request);
       return this.getOrCreateInFlight<T, D>(key, request);
     });
@@ -300,6 +302,9 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
         this.axiosInstance.defaults,
         request.params,
         request.timeout,
+        request.retryCount > 1 &&
+          request.retryable &&
+          (SAFE_RETRY_METHODS.has(request.method) || request.retryNonIdempotent),
       );
       return { ...request, headers, transport };
     } catch (error) {
@@ -307,13 +312,13 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
     }
   }
 
-  /** 创建或复用同 key 的 in-flight Promise；成功、失败、取消后都会清理 Map。 */
+  /** 创建或复用同身份的 in-flight Promise；成功、失败、取消后都会释放槽位。 */
   private getOrCreateInFlight<T, D>(
     key: string,
     request: TransportRequest<D>,
   ): Promise<PromiseHttpSuccess<T>> {
     // 相同身份共享传输成功值和错误实例，调用方的响应转换仍各自执行。
-    const existing = this.inFlight.get(key);
+    const existing = this.inFlight.find(key);
     if (existing !== undefined) return existing as Promise<PromiseHttpSuccess<T>>;
 
     // 成功、失败均只清理自己登记的槽位，不缓存已经完成的请求。
@@ -321,11 +326,11 @@ export class PromiseHttpClient<O extends PromiseHttpClientOptions | undefined = 
     let tracked!: Promise<PromiseHttpSuccess<unknown>>;
     tracked = source.then(
       (result) => {
-        if (this.inFlight.get(key) === tracked) this.inFlight.delete(key);
+        this.inFlight.release(key, tracked);
         return result;
       },
       (error: unknown) => {
-        if (this.inFlight.get(key) === tracked) this.inFlight.delete(key);
+        this.inFlight.release(key, tracked);
         throw error;
       },
     ) as Promise<PromiseHttpSuccess<unknown>>;

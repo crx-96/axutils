@@ -50,6 +50,8 @@ export function consumerTypes(manifest, subpaths, format) {
       statements.push(
         `const copy = ${api}.deepClone({ value: 1 });`,
         "const numeric: number = copy.value; void numeric;",
+        `const fastCopy = ${api}.deepCloneFast({ value: 1 });`,
+        "const fastNumeric: number = fastCopy.value; void fastNumeric;",
         `const options: ${api}.StorageOptions = { prefix: "typed" };`,
         `const store = new ${api}.StorageUtils(options);`,
         'const stored: { value: number } | null = store.get<{ value: number }>("key"); void stored;',

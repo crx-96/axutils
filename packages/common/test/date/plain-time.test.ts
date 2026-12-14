@@ -69,4 +69,33 @@ describe("date/PlainTime", () => {
     );
     expect(() => PlainTime.subtract("12:00:00", { hours: Number.MAX_VALUE })).toThrow(RangeError);
   });
+
+  it("of 工厂与字段提取按 UTC 对齐", () => {
+    expect(PlainTime.toString(PlainTime.of(9, 5, 3, 250))).toBe("09:05:03.250");
+    expect(PlainTime.of(23, 59, 59)).toEqual(PlainTime.from("23:59:59"));
+    expect(PlainTime.hourOf("10:30:45.250")).toBe(10);
+    expect(PlainTime.minuteOf("10:30:45.250")).toBe(30);
+    expect(PlainTime.secondOf("10:30:45.250")).toBe(45);
+    // Date 输入按 UTC 字段提取，不落宿主时区。
+    expect(PlainTime.hourOf(new Date(Date.UTC(2024, 5, 15, 7, 8, 9)))).toBe(7);
+    expect(PlainTime.minuteOf(new Date(Date.UTC(2024, 5, 15, 7, 8, 9)))).toBe(8);
+    expect(() => PlainTime.of(24, 0)).toThrow(RangeError);
+    expect(() => PlainTime.of(10, 60)).toThrow(RangeError);
+    expect(() => PlainTime.of(10, 0, 60)).toThrow(RangeError);
+  });
+
+  it("compare/equals/isBefore/isAfter 按 UTC 时间比较", () => {
+    expect(PlainTime.compare("10:30:00", "10:30:00")).toBe(0);
+    expect(PlainTime.compare("09:00:00", "10:30:00")).toBe(-1);
+    expect(PlainTime.compare("11:00:00", "10:30:00")).toBe(1);
+    expect(PlainTime.equals("10:30:00.000", "10:30:00")).toBe(true);
+    expect(PlainTime.equals("10:30:00.001", "10:30:00")).toBe(false);
+    expect(PlainTime.isBefore("09:00:00", "10:00:00")).toBe(true);
+    expect(PlainTime.isBefore("10:00:00", "09:00:00")).toBe(false);
+    expect(PlainTime.isAfter("10:00:01", "10:00:00")).toBe(true);
+    expect(PlainTime.isAfter("10:00:00", "10:00:00")).toBe(false);
+    // Date 与字符串混合输入也按 UTC 对齐比较。
+    expect(PlainTime.compare(new Date(Date.UTC(2024, 0, 1, 8, 0, 0)), "08:00:00")).toBe(0);
+    expect(PlainTime.isBefore(new Date(Date.UTC(2024, 0, 1, 8, 0, 0)), "09:00:00")).toBe(true);
+  });
 });

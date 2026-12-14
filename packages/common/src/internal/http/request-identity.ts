@@ -1,9 +1,8 @@
-import { type AxiosRequestConfig, mergeConfig } from "axios";
-import { Md5 } from "../../crypto/md5.js";
 import { jsonStringify } from "../../object/json.js";
+import { isStableJsonValue } from "./stable-json.js";
 
 /** Axios 请求中需要单独判定可共享性的字段，其余传输策略由客户端传入。 */
-interface RequestIdentityInput {
+export interface RequestIdentityInput {
   /** 是否允许合并本次请求。 */
   dedupe: boolean;
   /** 使用方为特殊请求体或参数指定的身份。 */
@@ -18,200 +17,19 @@ interface RequestIdentityInput {
   data?: unknown;
 }
 
-/** 只接受普通 JSON 数据属性，不预读 getter 或执行自定义 toJSON。 */
-function isStableJsonValue(value: unknown, ancestors = new WeakSet<object>()): boolean {
-  if (value === null || value === undefined) return true;
-  if (typeof value === "string" || typeof value === "boolean") return true;
-  if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value !== "object" || ancestors.has(value)) return false;
-
-  // JSON 查找 toJSON 时也会访问继承或不可枚举的属性；普通同名数据字段没有转换语义。
-  if ("toJSON" in value) {
-    const hook = Object.getOwnPropertyDescriptor(value, "toJSON");
-    if (!hook || !("value" in hook) || typeof hook.value === "function") return false;
-  }
-
-  // 普通数组仅 length 不可枚举；隐藏 getter、自定义符号和稀疏位置无法完整反映在 JSON 身份中。
-  const array = Array.isArray(value);
-  const keys = Object.keys(value);
-  if (Reflect.ownKeys(value).length !== keys.length + (array ? 1 : 0)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  if (array) {
-    // 各 Realm 的 Array.prototype 自身都是数组，直接上级是该 Realm 的 Object.prototype。
-    if (!Array.isArray(prototype) || keys.length !== value.length) return false;
-    const objectPrototype = Object.getPrototypeOf(prototype);
-    if (objectPrototype === null || Object.getPrototypeOf(objectPrototype) !== null) return false;
-  } else if (prototype !== Object.prototype && prototype !== null) return false;
-
-  ancestors.add(value);
-  try {
-    // Axios 负责实际读取访问器。身份探测只检查描述符，避免改变传输时看到的值。
-    return keys.every((key, index) => {
-      if (array && key !== String(index)) return false;
-      const property = Object.getOwnPropertyDescriptor(value, key);
-      return (
-        property !== undefined &&
-        "value" in property &&
-        isStableJsonValue(property.value, ancestors)
-      );
-    });
-  } finally {
-    ancestors.delete(value);
-  }
-}
-
-/** 只读数据属性。探测不执行访问器，失败时由 Axios 独立完成真实请求。 */
-function dataProperty<T extends object, K extends keyof T>(
-  object: T | undefined,
-  name: K,
-): T[K] | undefined;
-function dataProperty(object: object | undefined, name: string): unknown;
-function dataProperty(object: object | undefined, name: PropertyKey): unknown {
-  const property = object && Object.getOwnPropertyDescriptor(object, name);
-  if (!property?.enumerable) return undefined;
-  if (!("value" in property)) throw new TypeError("Axios 默认配置包含访问器");
-  return property.value;
-}
-
-/** 函数型 adapter、transform 和环境构造器按引用比较，不运行用户代码。 */
-const functionIds = new WeakMap<object, number>();
-/** 分配给新函数的进程内身份，弱键允许释放不再使用的实例配置。 */
-let nextFunctionId = 0;
-
-/** 将 Axios 默认配置编码为可比较的数据，保留 undefined、数组顺序和函数引用。 */
-function describeDefault(value: unknown, ancestors = new Set<object>()): unknown {
-  if (value === undefined) return ["undefined"];
-  if (typeof value === "function") {
-    if (!functionIds.has(value)) functionIds.set(value, ++nextFunctionId);
-    return ["function", functionIds.get(value)];
-  }
-  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value !== "object" || ancestors.has(value))
-    throw new TypeError("无法比较 Axios 默认配置");
-
-  // Axios 内建的 env、transitional 和转换器列表均为普通数据；带内部状态的代理、流等不能快照。
-  const array = Array.isArray(value);
-  const prototype = Object.getPrototypeOf(value);
-  if (
-    !(array ? prototype === Array.prototype : prototype === null || prototype === Object.prototype)
-  ) {
-    throw new TypeError("无法比较 Axios 默认配置对象");
-  }
-  ancestors.add(value);
-  const fields = enumerableKeys(value).map((key) => [
-    key,
-    describeDefault(dataProperty(value, key), ancestors),
-  ]);
-  ancestors.delete(value);
-  return array ? ["array", value.length, fields] : ["record", fields];
-}
-
-/** Axios 合并可枚举自有键，出现符号选项时保守关闭复用。 */
-function enumerableKeys(object: object): string[] {
-  if (
-    Object.getOwnPropertySymbols(object).some((key) =>
-      Object.prototype.propertyIsEnumerable.call(object, key),
-    )
-  ) {
-    throw new TypeError("不支持比较符号配置键");
-  }
-  return Object.keys(object);
-}
-
-/** 在发送前锁定的传输选项，以及重试前确认 Axios 再次合并仍安全的判定。 */
-export interface TransportSnapshot {
-  /** 首次调用和重试交给原 Axios 实例的参数，缺省值保持缺省。 */
-  config: Pick<
-    AxiosRequestConfig,
-    "allowAbsoluteUrls" | "baseURL" | "params" | "responseType" | "timeout"
-  >;
-  /** 显式与自动去重共同使用的有效传输身份，缺省表示独立发送。 */
-  identity?: string;
-  /** 调度下一次尝试前检查可变默认配置，失败时传播前次传输错误。 */
-  canReplay: (defaults: Omit<AxiosRequestConfig, "headers"> | undefined) => boolean;
-}
-
-/** 快照已知的覆盖项；其余选项只作比较，始终由原 Axios 实例合并并执行拦截器。 */
-export function snapshotTransport(
-  defaults: Omit<AxiosRequestConfig, "headers"> | undefined,
-  params: unknown,
-  timeout: number | undefined,
-): TransportSnapshot {
-  const config: TransportSnapshot["config"] = {};
-  if (params !== undefined) config.params = params;
-  if (timeout !== undefined) config.timeout = timeout;
-  /** 对访问器、非普通对象和自定义查询序列化器，仅保留真实的第一次调度。 */
-  const independent = { canReplay: () => false, config };
-  try {
-    const baseURL = dataProperty(defaults, "baseURL");
-    const responseType = dataProperty(defaults, "responseType");
-    const effectiveTimeout = timeout ?? dataProperty(defaults, "timeout");
-    config.allowAbsoluteUrls = dataProperty(defaults, "allowAbsoluteUrls") ?? true;
-    if (baseURL !== undefined) config.baseURL = baseURL;
-    if (responseType !== undefined) config.responseType = responseType;
-    if (effectiveTimeout !== undefined) config.timeout = effectiveTimeout;
-
-    // 已有默认参数时用 Axios 自己的合并规则快照有效查询。复杂输入只让真实调度读取一次。
-    if (dataProperty(defaults, "paramsSerializer") !== undefined) return independent;
-    const defaultParams: unknown = dataProperty(defaults, "params");
-    if (defaultParams !== undefined) {
-      if (!isStableJsonValue(defaultParams) || !isStableJsonValue(params)) return independent;
-      config.params = mergeConfig({ params: defaultParams }, { params }).params;
-    }
-    const paramsSignature =
-      defaultParams === undefined ? undefined : JSON.stringify(describeDefault(config.params));
-
-    // 记录未被固定值覆盖的默认项，包括当时缺省的 baseURL/responseType，以识别之后新增的字段。
-    const pinned = new Set(["headers", "params", ...Object.keys(config)]);
-    const residual = (current: AxiosRequestConfig | undefined) =>
-      JSON.stringify(
-        enumerableKeys(current ?? {})
-          .filter((key) => !pinned.has(key))
-          .map((key) => [key, describeDefault(dataProperty(current, key))]),
-      );
-    const initial = residual(defaults);
-    const identity =
-      defaultParams === undefined
-        ? JSON.stringify([
-            initial,
-            config.allowAbsoluteUrls,
-            config.baseURL,
-            config.responseType,
-            config.timeout,
-          ])
-        : undefined;
-    return {
-      config,
-      ...(identity === undefined ? {} : { identity }),
-      canReplay(current) {
-        try {
-          if (residual(current) !== initial) return false;
-          const live: unknown = dataProperty(current, "params");
-          if (paramsSignature === undefined) return live === undefined;
-          // 新增嵌套查询字段可能被深合并进快照；只有实际合并结果完整一致才允许再次调度。
-          if (!isStableJsonValue(live) || !isStableJsonValue(config.params)) return false;
-          const merged = mergeConfig({ params: live }, { params: config.params }).params;
-          return JSON.stringify(describeDefault(merged)) === paramsSignature;
-        } catch {
-          return false;
-        }
-      },
-    };
-  } catch {
-    return independent;
-  }
-}
-
-/** 按客户端策略、解析时的传输选项与最终头生成 in-flight 身份。 */
+/** 按客户端策略、解析时的传输选项与最终头生成完整的去重规范串。 */
 export function serializeRequestIdentity(
   request: RequestIdentityInput,
-  transportDefaults: string | undefined,
+  describeTransportDefaults: (() => string | undefined) | undefined,
   policy: object,
 ): string | undefined {
-  if (!request.dedupe || request.signal !== undefined || transportDefaults === undefined)
+  // 早退分支不触碰传输描述，避免不可共享请求执行 residual 序列化。
+  if (!request.dedupe || request.signal !== undefined || describeTransportDefaults === undefined) {
     return undefined;
+  }
   try {
+    const transportDefaults = describeTransportDefaults();
+    if (transportDefaults === undefined) return undefined;
     // 显式 key 由调用方代表请求体及非稳定查询参数，但不能覆盖 URL、鉴权头或传输策略。
     const explicit = request.dedupeKey !== undefined;
     if (!explicit && !isStableJsonValue(request.data)) return undefined;
@@ -227,10 +45,71 @@ export function serializeRequestIdentity(
       transportDefaults,
       ...(explicit ? { dedupeKey: request.dedupeKey } : { data: request.data }),
     };
+    // 返回完整规范串：调用方用 InFlightRegistry 做哈希分桶与桶内全等比对，防止短哈希碰撞误合并。
     const serialized = jsonStringify(identity, { onCycle: "throw", sortKeys: true }) as string;
-    return `${explicit ? "explicit" : "auto"}:${new Md5().update(serialized).toHex()}`;
+    return `${explicit ? "explicit" : "auto"}:${serialized}`;
   } catch {
     // 例如代理拒绝描述符检查时，仍让 Axios 通过正常请求通道处理输入。
     return undefined;
   }
+}
+
+/** 哈希分桶内的进行中请求槽位；value 由客户端泛型指定并参与同一次 settle 清理比对。 */
+interface InFlightSlot<T> {
+  identity: string;
+  value: T;
+}
+
+/**
+ * in-flight 去重注册表。
+ *
+ * 桶键是身份串的 FNV-1a 哈希，仅用于缩小比较范围；命中桶后必须做完整规范串全等比对，
+ * 因此哈希碰撞不会造成不同请求误共享。桶表通过真私有字段保存，完整规范串（含鉴权头与
+ * 请求体）不会出现在实例可枚举字段或日志中。
+ */
+export class InFlightRegistry<T> {
+  #buckets = new Map<string, InFlightSlot<T>[]>();
+
+  /** 返回与身份串完全一致的进行中请求；不存在时返回 undefined。 */
+  find(identity: string): T | undefined {
+    const bucket = this.#buckets.get(hashIdentity(identity));
+    if (bucket === undefined) return undefined;
+    const slot = bucket.find((candidate) => candidate.identity === identity);
+    return slot?.value;
+  }
+
+  /** 登记一个进行中请求。 */
+  set(identity: string, value: T): void {
+    const key = hashIdentity(identity);
+    const bucket = this.#buckets.get(key);
+    if (bucket === undefined) {
+      this.#buckets.set(key, [{ identity, value }]);
+      return;
+    }
+    bucket.push({ identity, value });
+  }
+
+  /** settle（成功/失败/取消）后删除槽位；仅当值仍是登记实例时删除，避免覆盖错删。 */
+  release(identity: string, value: T): void {
+    const key = hashIdentity(identity);
+    const bucket = this.#buckets.get(key);
+    if (bucket === undefined) return;
+    const index = bucket.findIndex(
+      (candidate) => candidate.identity === identity && candidate.value === value,
+    );
+    if (index >= 0) {
+      bucket.splice(index, 1);
+      if (bucket.length === 0) this.#buckets.delete(key);
+    }
+  }
+}
+
+/** FNV-1a 32 位轻量哈希：只用于分桶选择，正确性由桶内全等比对保证。 */
+function hashIdentity(identity: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < identity.length; index++) {
+    hash ^= identity.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
 }

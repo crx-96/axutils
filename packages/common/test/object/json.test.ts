@@ -117,7 +117,7 @@ describe("object/json", () => {
     const obj: Record<string, unknown> = { a: 1, b: "x" };
     obj.self = obj;
     const result = jsonStringify(obj, { onCycle: "skip" });
-    // safe-stable-stringify 的 skip 语义：循环引用字段值替换为 null
+    // 配置化路径的 skip 语义：循环引用字段值替换为 null
     expect(result).toBe('{"a":1,"b":"x","self":null}');
   });
 
@@ -438,7 +438,7 @@ describe("object/json", () => {
     expect(() => jsonStringify({ big: 1n })).toThrow(TypeError);
     // 仅传 space 仍走 FastPath（space 不触发配置化路径），同样抛 TypeError
     expect(() => jsonStringify({ big: 1n }, { space: 2 })).toThrow(TypeError);
-    // 配置化路径（传入 sortKeys 等非默认配置）底层 safe-stable-stringify 将 BigInt 序列化为数字
+    // 配置化路径（传入 sortKeys 等非默认配置）按原生标量编码将 BigInt 序列化为完整十进制数字
     expect(jsonStringify({ big: 1n }, { sortKeys: true })).toBe('{"big":1}');
     expect(jsonStringify({ big: 1n }, { sortKeys: true, space: 2 })).toBe('{\n  "big": 1\n}');
   });

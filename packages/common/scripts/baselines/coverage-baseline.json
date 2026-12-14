@@ -1,0 +1,10 @@
+{
+  "metrics": {
+    "branches": 93.55,
+    "functions": 96.75,
+    "lines": 96.43,
+    "statements": 95.35
+  },
+  "note": "Windows Node 26 本地参考基线（provisional）；正式 ratchet 基线待 CI ubuntu-latest Node 24 首采后由 lead 更新并移除本标记。",
+  "provisional": true
+}

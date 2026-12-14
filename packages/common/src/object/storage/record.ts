@@ -1,3 +1,4 @@
+import { normalizeExpired, toExpiresAt } from "../../internal/storage/key-resolver.js";
 import { stringifyBoxedValue } from "../json/boxed-value.js";
 
 /** 通用 JSON 缓存的记录标记，用于排除同一存储空间中的其他业务数据。 */
@@ -18,27 +19,8 @@ export interface StorageRecord {
   data: unknown;
 }
 
-/** 过期时间允许非正值表示永久保存，但拒绝非有限数字。 */
-export const normalizeExpired = (expired: number | undefined): number => {
-  // 未设置过期值时采用永久缓存；显式输入必须能参与可靠的时间计算。
-  if (expired === undefined) return 0;
-  if (!Number.isFinite(expired)) throw new TypeError("expired 必须是有限数字");
-  return expired;
-};
-
-/** 将秒数换算为安全整数毫秒，避免超大过期值丢失精度。 */
-export const toExpiresAt = (expired: number | undefined): number => {
-  const normalized = normalizeExpired(expired);
-  // 非正数保留永久缓存语义，不读取当前时间。
-  if (normalized <= 0) return 0;
-  // 向上取整避免亚毫秒正 TTL 落回当前毫秒而立即过期；若结果恰好为 0 则顺延为 1，避免碰撞永不过期哨兵值 0。
-  const computed = Math.ceil(Date.now() + normalized * 1000);
-  const expiresAt = computed === 0 ? 1 : computed;
-  if (!Number.isSafeInteger(expiresAt)) {
-    throw new RangeError("expired 计算结果超出安全时间范围");
-  }
-  return expiresAt;
-};
+// TTL 换算单源在 internal/storage/key-resolver.ts；此处 re-export 保持既有导入面不变。
+export { normalizeExpired, toExpiresAt };
 
 /** 只接受本工具的记录标记和元数据；损坏或其他业务的 JSON 视为未命中。 */
 export const parseStorageRecord = (value: string): StorageRecord | null => {

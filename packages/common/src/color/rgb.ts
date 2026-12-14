@@ -21,20 +21,15 @@ export const mixRgbColor = (color: string, target: string, amount: number): stri
   if (!Number.isFinite(amount)) throw new TypeError("amount 必须是有限数字");
   if (amount < 0 || amount > 1) throw new RangeError("amount 必须在 [0, 1] 范围内");
 
-  /** 按红、绿、蓝顺序插值后的两位十六进制通道。 */
-  const channels: string[] = [];
-  // 保持原算法的运算顺序及 Math.round 取整，使合法输入的结果完全一致。
-  for (const start of [1, 3, 5]) {
-    /** 起始色当前通道的整数值，范围为 0 到 255。 */
-    const sourceChannel = Number.parseInt(color.slice(start, start + 2), 16);
-    /** 目标色对应通道的整数值，范围为 0 到 255。 */
-    const targetChannel = Number.parseInt(target.slice(start, start + 2), 16);
-    channels.push(
-      Math.round(sourceChannel + (targetChannel - sourceChannel) * amount)
-        .toString(16)
-        .padStart(2, "0"),
-    );
+  // 两个 24 位整数一次解析全部通道，保持原通道插值顺序及 Math.round 取整，使合法输入的结果完全一致。
+  const source = Number.parseInt(color.slice(1), 16);
+  const dest = Number.parseInt(target.slice(1), 16);
+  let mixed = 0;
+  for (const shift of [16, 8, 0]) {
+    const sourceChannel = (source >> shift) & 0xff;
+    const targetChannel = (dest >> shift) & 0xff;
+    mixed = (mixed << 8) | Math.round(sourceChannel + (targetChannel - sourceChannel) * amount);
   }
-  // 每个通道已补零，拼接后始终是六位小写十六进制颜色。
-  return `#${channels.join("")}`;
+  // 每个通道的取整结果都落在 0–255，拼接后始终是六位小写十六进制颜色。
+  return `#${mixed.toString(16).padStart(6, "0")}`;
 };

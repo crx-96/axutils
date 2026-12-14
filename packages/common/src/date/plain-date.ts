@@ -109,7 +109,7 @@ export const PlainDate = {
   /** 返回 date - other 的日历日差，结果只含 days 字段。 */
   since(date: PlainDateInput, other: PlainDateInput): DurationFields {
     return {
-      days: Math.round((fromInput(date).getTime() - fromInput(other).getTime()) / 86_400_000),
+      days: Math.round((fromInput(date).getTime() - fromInput(other).getTime()) / MS_PER_DAY),
     };
   },
 

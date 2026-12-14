@@ -160,6 +160,12 @@ export async function buildPackage(packageRoot, { umd } = {}) {
           name: umd.name,
         },
         license: { fileName: "THIRD-PARTY-LICENSES.json" },
+        rollupOptions: {
+          output: {
+            // 只剥离 sourcesContent：test-consumer 依赖 sources 做传递依赖许可证审计（红线 §6.5）。
+            sourcemapExcludeSources: true,
+          },
+        },
       },
     });
     includeUmdLicenses(packageRoot, manifest, outDir);

@@ -28,9 +28,14 @@ import {
   SAFE_RETRY_METHODS,
   assertObject,
   canReplayRequestBody,
+  resolveAxiosInstance,
   snapshotRequestInput,
 } from "../../internal/http/primitives.js";
-import { type TransportSnapshot, snapshotTransport } from "../../internal/http/request-identity.js";
+import { InFlightRegistry } from "../../internal/http/request-identity.js";
+import {
+  type TransportSnapshot,
+  snapshotTransport,
+} from "../../internal/http/transport-snapshot.js";
 import { createAbortLifecycle } from "./abort.js";
 import {
   getConfigOptions,
@@ -154,7 +159,7 @@ export class RxHttpClient<
   /** 供并发订阅共享的配置加载流，失败后释放。 */
   declare private configLoading$: Observable<HttpClientConfig> | undefined;
   /** 按传输身份共享的进行中请求，不保存业务上下文或业务转换结果。 */
-  declare private readonly inFlight: Map<string, Observable<HttpTransportResult<unknown>>>;
+  declare private readonly inFlight: InFlightRegistry<Observable<HttpTransportResult<unknown>>>;
   /** 在当前订阅开始时捕获使用方状态，不参与共享网络流。 */
   declare private readonly createContext: AnyHttpClientOptions<C>["createContext"];
   /** 为当前订阅生成默认 Header；只在配置解析后调用一次。 */
@@ -180,31 +185,32 @@ export class RxHttpClient<
   constructor(options: AnyHttpClientOptions<C> = {}, configFactory?: HttpConfigFactory) {
     // 构造期只校验选项与传输能力，不执行任何业务回调或配置工厂。
     assertObject(options, "HttpClientOptions 必须是对象");
-    if (options.axiosInstance === undefined) {
-      this.axiosInstance = axios;
-    } else {
-      if (options.axiosInstance === null || typeof options.axiosInstance.request !== "function") {
-        throw new TypeError("axiosInstance 必须提供 request 方法");
-      }
-      this.axiosInstance = options.axiosInstance;
-    }
+    // 每个选项字段仅读取一次，校验与保存使用同一局部值，避免变值 getter 产生不一致状态。
+    this.axiosInstance = resolveAxiosInstance(options.axiosInstance, axios);
 
-    for (const name of [
-      "createContext",
-      "transformHeaders",
-      "transformResponse",
-      "transformError",
-    ] as const) {
-      if (options[name] !== undefined && typeof options[name] !== "function") {
-        throw new TypeError(`${name} 必须是函数`);
-      }
+    // 回调逐字段“读取→校验→保存”，保持原首错短路顺序且每个 getter 只访问一次。
+    const createContext = options.createContext;
+    if (createContext !== undefined && typeof createContext !== "function") {
+      throw new TypeError("createContext 必须是函数");
     }
-    this.createContext = options.createContext;
-    this.transformHeaders = options.transformHeaders;
-    this.transformResponse = options.transformResponse;
-    this.transformError = options.transformError;
+    this.createContext = createContext;
+    const transformHeaders = options.transformHeaders;
+    if (transformHeaders !== undefined && typeof transformHeaders !== "function") {
+      throw new TypeError("transformHeaders 必须是函数");
+    }
+    this.transformHeaders = transformHeaders;
+    const transformResponse = options.transformResponse;
+    if (transformResponse !== undefined && typeof transformResponse !== "function") {
+      throw new TypeError("transformResponse 必须是函数");
+    }
+    this.transformResponse = transformResponse;
+    const transformError = options.transformError;
+    if (transformError !== undefined && typeof transformError !== "function") {
+      throw new TypeError("transformError 必须是函数");
+    }
+    this.transformError = transformError;
     // 初始化实例级共享状态；业务上下文只会出现在单次订阅闭包中。
-    this.inFlight = new Map();
+    this.inFlight = new InFlightRegistry();
     this.baseConfig = normalizeConfig(getConfigOptions(options));
     this.configRetryCount = this.baseConfig.retryCount;
     this.configFactory = configFactory;
@@ -399,7 +405,8 @@ export class RxHttpClient<
         const request = this.resolveRequest(clientConfig, input, context);
         // 在去重前锁定各订阅的请求头，只有传输结果进入共享流。
         onHeaders(snapshotRequestHeaders(request.headers));
-        const key = getDedupeKey(request, request.transport.identity);
+        // 惰性描述传输默认项：不可共享或无重试的订阅不执行默认项序列化。
+        const key = getDedupeKey(request, request.transport.describeDefaults);
         return key === undefined
           ? this.executeRequest<T, D>(request)
           : this.getOrCreateInFlight<T, D>(key, request);
@@ -485,6 +492,9 @@ export class RxHttpClient<
         this.axiosInstance.defaults,
         request.params,
         request.timeout,
+        request.retryCount > 1 &&
+          request.retryable &&
+          (SAFE_RETRY_METHODS.has(request.method) || request.retryNonIdempotent),
       );
       return { ...request, headers, transport };
     } catch (error) {
@@ -492,19 +502,19 @@ export class RxHttpClient<
     }
   }
 
-  /** 创建或复用同 key 的 in-flight Observable；请求完成/失败/取消后都会清理 Map。 */
+  /** 创建或复用同身份的 in-flight Observable；请求完成/失败/取消后都会释放槽位。 */
   private getOrCreateInFlight<T, D>(
     key: string,
     request: TransportRequest<D>,
   ): Observable<HttpTransportResult<T>> {
-    const existing = this.inFlight.get(key);
+    const existing = this.inFlight.find(key);
     if (existing !== undefined) return existing as Observable<HttpTransportResult<T>>;
 
-    // 只有第一次订阅进入这里才登记 Map；Observable 创建本身不会占用去重槽位。
+    // 只有第一次订阅进入这里才登记共享流；Observable 创建本身不会占用去重槽位。
     let shared$: Observable<HttpTransportResult<unknown>>;
     /** 单次传输在发出成功值或错误之前结束共享，允许下游同步 repeat/retry。 */
     const release = () => {
-      if (this.inFlight.get(key) === shared$) this.inFlight.delete(key);
+      this.inFlight.release(key, shared$);
     };
     // 只有开启自动取消才在最后一个订阅离开时断开 Axios；默认保留进行中的请求供重订阅共享。
     shared$ = this.executeRequest<T, D>(request).pipe(

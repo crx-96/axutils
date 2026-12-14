@@ -7,10 +7,10 @@ import {
   PromiseHttpClient,
   type PromiseHttpClientOptions,
   PromiseHttpRequestError,
-} from "../src/axios/http.js";
-import { canReplayRequestBody } from "../src/internal/http/primitives.js";
-import { HttpRequestError, RxHttpClient } from "../src/rxjs/http.js";
-import { createAxiosInstance, response } from "./helpers/http/adapter.js";
+} from "../../src/axios/http.js";
+import { canReplayRequestBody } from "../../src/internal/http/primitives.js";
+import { HttpRequestError, RxHttpClient } from "../../src/rxjs/http.js";
+import { createAxiosInstance, response } from "../helpers/http/adapter.js";
 
 function resultOf<T>(request: Promise<T> | Observable<T>): Promise<T> {
   return isObservable(request) ? firstValueFrom(request) : request;

@@ -1,6 +1,14 @@
 /** 标准十六进制字符；空字符串表示零字节，长度约束由解码入口检查。 */
 const HEX_PATTERN = /^[\da-f]*$/iu;
 
+/** 每个字节值到两位小写十六进制的固定查表，消除逐字节 toString/padStart 分配。 */
+const HEX_TABLE: readonly string[] = Array.from({ length: 256 }, (_, value) =>
+  value.toString(16).padStart(2, "0"),
+);
+
+/** 模块级单例编码器：TextEncoder 无状态，避免每次调用重复构造。 */
+const textEncoder = new TextEncoder();
+
 /** RFC 4648 标准 Base64 字母表，位置即六位编码值。 */
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 /** ASCII 码元到六位值的反查表，-1 表示标准字母表之外的字符。 */
@@ -28,7 +36,7 @@ export const normalizeMd5Input = (
   // JavaScript 调用者不受联合类型限制；未知编码必须失败，不能静默按 Base64 解码。
   if (typeof input === "string") {
     if (encoding === "utf8") {
-      return new TextEncoder().encode(input);
+      return textEncoder.encode(input);
     }
     if (encoding === "hex") {
       return decodeHex(input);
@@ -97,8 +105,13 @@ export const decodeHex = (value: string): Uint8Array => {
   // 每两个 hex 字符对应一个字节，空输入自然得到零长度的独立数组。
   const bytes = new Uint8Array(value.length / 2);
 
+  // HEX_PATTERN 已保证只含 0-9a-fA-F，charCodeAt 半字节位运算避免逐组 slice+parseInt 分配。
   for (let index = 0; index < value.length; index += 2) {
-    bytes[index / 2] = Number.parseInt(value.slice(index, index + 2), 16);
+    const high = value.charCodeAt(index);
+    const low = value.charCodeAt(index + 1);
+    bytes[index / 2] =
+      ((high <= 0x39 ? high - 0x30 : (high & 0xdf) - 0x37) << 4) |
+      (low <= 0x39 ? low - 0x30 : (low & 0xdf) - 0x37);
   }
 
   return bytes;
@@ -179,13 +192,13 @@ function readBase64Digit(value: string, index: number): number {
  * 这里不做额外格式化，保证输出稳定，适合作为哈希文本展示或比较值。
  */
 export const bytesToHex = (bytes: readonly number[] | Uint8Array): string => {
-  // 直接调用转换函数也必须遵循 MD5 输入的统一字节范围约束。
-  const normalizedBytes = toByteArray(bytes);
+  // Uint8Array 只读零拷贝，直接遍历原视图；其他输入经统一字节校验复制。
+  const normalizedBytes = bytes instanceof Uint8Array ? bytes : toByteArray(bytes);
   let result = "";
 
-  // 每个字节固定输出两位，保留前导零并统一使用小写。
-  for (const byte of normalizedBytes) {
-    result += byte.toString(16).padStart(2, "0");
+  // 每个字节固定输出两位小写，前导零由查表保证。
+  for (let index = 0; index < normalizedBytes.length; index++) {
+    result += HEX_TABLE[normalizedBytes[index] as number];
   }
 
   return result;

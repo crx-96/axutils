@@ -276,4 +276,59 @@ describe("rxjs/http 取消生命周期", () => {
       await Promise.all([firstErrorPromise, secondErrorPromise]);
     }
   });
+
+  it("运行时缺少 AbortController 时自动取消降级为直通且订阅取消不影响请求", async () => {
+    // vitest 配置 unstubGlobals: true，测试结束自动恢复全局。
+    vi.stubGlobal("AbortController", undefined);
+    const pending = createPendingAxiosInstance();
+    const subscription = new RxHttpClient({
+      axiosInstance: pending.instance,
+      cancelOnNoSubscribers: true,
+    })
+      .get("/no-abort-controller", { retryCount: 1 })
+      .subscribe({ error: () => undefined });
+
+    await pending.started;
+    subscription.unsubscribe();
+
+    expect(pending.abortCount).toBe(0);
+    expect(pending.context.calls).toBe(1);
+    pending.complete();
+  });
+
+  it("cancelOnNoSubscribers 与订阅前已取消的 signal 组合时立即中止共享请求", async () => {
+    const pending = createPendingAxiosInstance();
+    const controller = new AbortController();
+    controller.abort();
+    const error = await requestError(
+      new RxHttpClient({ axiosInstance: pending.instance }).get("/pre-aborted-shared", {
+        cancelOnNoSubscribers: true,
+        retryCount: 1,
+        signal: controller.signal,
+      }),
+    );
+
+    expect(error.error.kind).toBe("cancel");
+    expect(pending.context.calls).toBe(0);
+    // axios 上层对已 aborted 的 signal 直接抛 CanceledError，adapter 不会执行。
+    expect(pending.abortCount).toBe(0);
+  });
+
+  it("无法安全合并的不完整自定义 signal 直通原 signal，订阅取消不影响请求", async () => {
+    const pending = createPendingAxiosInstance();
+    const subscription = new RxHttpClient({ axiosInstance: pending.instance })
+      .get("/incomplete-signal", {
+        cancelOnNoSubscribers: true,
+        retryCount: 1,
+        signal: { aborted: false } as never,
+      })
+      .subscribe({ error: () => undefined });
+
+    await pending.started;
+    subscription.unsubscribe();
+
+    expect(pending.abortCount).toBe(0);
+    expect(pending.context.calls).toBe(1);
+    pending.complete();
+  });
 });

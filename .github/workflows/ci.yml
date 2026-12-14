@@ -54,6 +54,14 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
           cache-dependency-path: workspace/中文路径/axutils/pnpm-lock.yaml
+      # Chromium 二进制按 runner OS 与根 package.json（含 @playwright/test 版本）缓存，版本升级自动失效。
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.os == 'Windows' && '~/AppData/Local/ms-playwright' || '~/.cache/ms-playwright' }}
+          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('workspace/中文路径/axutils/package.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-chromium-
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
       - name: Install test Chromium
@@ -66,6 +74,8 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           AXUTILS_KEEP_BROWSER_ARTIFACTS: "1"
+          # 全量 test:consumer 通过后输出打包产物与浏览器 bundle，供 Node 18 车道 --runtime-only 复用。
+          AXUTILS_CONSUMER_CACHE_DIR: ${{ runner.temp }}/axutils-consumer-cache
         run: pnpm check
       - name: Upload failed browser diagnostics
         if: failure() && steps.verification.outcome == 'failure'
@@ -75,6 +85,28 @@ jobs:
           path: ${{ runner.temp }}/axutils-browser-*/results/
           # 格式、类型或单元测试提前失败时，浏览器尚未运行，没有诊断文件。
           if-no-files-found: ignore
+          retention-days: 7
+      # 覆盖率只在 Linux Node 24 主车道采集（lead 07:16:29 拍板）；其余矩阵车道不跑，避免耗时翻倍。
+      - name: Collect coverage (primary lane)
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24'
+        run: pnpm test:coverage
+      # ratchet 门禁：覆盖率任一指标低于基线即失败（只升不降）；正式 Linux 基线由本车道首采固化后翻 false。
+      - name: Coverage ratchet check
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24'
+        continue-on-error: true
+        run: pnpm --filter @axutils/common run test:coverage:check
+      # 体积预算门禁：各入口 gzip 上限（只降不升）；正式基线首采固化后翻 false。
+      - name: Size budget check
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24'
+        continue-on-error: true
+        run: pnpm --filter @axutils/common run check-size
+      - name: Upload coverage report
+        if: matrix.os == 'ubuntu-latest' && matrix.node == '24'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.os }}-node-${{ matrix.node }}
+          path: workspace/中文路径/axutils/packages/common/coverage/
+          if-no-files-found: error
           retention-days: 7
       - name: Locate minimum consumer runtime
         if: matrix.node == '24'
@@ -94,4 +126,7 @@ jobs:
         run: pnpm test:runtime
       - name: Packed consumers on Node 18.20.8
         if: matrix.node == '24'
-        run: pnpm test:consumer
+        env:
+          # 复用开发车道全量 test:consumer 输出的产物；缓存缺失时脚本自动回退本地构建。
+          AXUTILS_CONSUMER_CACHE_DIR: ${{ runner.temp }}/axutils-consumer-cache
+        run: pnpm --filter @axutils/common run test:consumer -- --runtime-only

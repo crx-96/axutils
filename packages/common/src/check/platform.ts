@@ -86,10 +86,15 @@ export const isNode = (): boolean => typeof globals.process?.versions?.node === 
  * 注意：Service Worker 和 Shared Worker 同样存在 `self` 但不一定有 `importScripts`，
  * 此处对它们返回 `false`。如需覆盖 Service Worker，请另行实现。
  */
-export const isWebWorker = (): boolean =>
-  isObjectValue(globals.self) &&
-  typeof globals.self.window === "undefined" &&
-  typeof globals.importScripts === "function";
+export const isWebWorker = (): boolean => {
+  // self 只读取一次；变值 getter（如先返回对象再返回 null）不得导致探测抛错。
+  const selfValue = globals.self;
+  return (
+    isObjectValue(selfValue) &&
+    typeof selfValue.window === "undefined" &&
+    typeof globals.importScripts === "function"
+  );
+};
 
 /**
  * 判断当前运行时是否为「类浏览器」环境。

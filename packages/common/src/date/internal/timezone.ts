@@ -1,6 +1,8 @@
-import { type Locale, format, getDefaultOptions } from "date-fns";
+import type { Locale } from "date-fns";
+import { format } from "date-fns/format";
+import { getDefaultOptions } from "date-fns/getDefaultOptions";
 import { enUS } from "date-fns/locale/en-US";
-import { fromZonedTime } from "date-fns-tz";
+import { fromZonedTime } from "date-fns-tz/fromZonedTime";
 import { MS_PER_MINUTE } from "../constant.js";
 import { DATE_FORMAT, type Timezone } from "../format.js";
 import { type UtcDateFields, createUtcDate, dateToUtcFields } from "./calendar.js";
@@ -19,7 +21,8 @@ function zonedFormatter(
   locale?: string,
 ): Intl.DateTimeFormat {
   if (typeof zone !== "string" || !zone) invalid("timezone 必须是非空字符串");
-  const key = JSON.stringify([zone, name, locale]);
+  // \0 分隔避免字段拼接歧义；非法 zone/locale 在构造时抛错，不会进入缓存。
+  const key = `${zone}\0${name ?? ""}\0${locale ?? ""}`;
   const cached = formatters.get(key);
   if (cached) return cached;
   // 数字字段固定使用公历、拉丁数字和 00–23 小时，名称沿用 peer 的语言回退顺序。
@@ -61,20 +64,56 @@ export function getTimezone(timezone?: string): Timezone {
 export function zonedWallFields(date: Date, timezone: string): UtcDateFields {
   if (timezone === "UTC") return dateToUtcFields(date);
   // 直接从目标时区读取，避免经宿主本地 Date 构造而跨越 DST 空档或跳日。
-  const parts = Object.fromEntries(
-    zonedFormatter(timezone)
-      .formatToParts(date)
-      .map(({ type, value }) => [type, value]),
-  );
-  const year = Number(parts.year);
+  // for + switch 就地取值，不构造 entries 中间对象；字段缺失保持原 Number(undefined) 的 NaN 语义。
+  const parts = zonedFormatter(timezone).formatToParts(date);
+  let year = Number.NaN;
+  let month = Number.NaN;
+  let day = Number.NaN;
+  let hour = Number.NaN;
+  let minute = Number.NaN;
+  let second = Number.NaN;
+  let era = "";
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index] as Intl.DateTimeFormatPart;
+    switch (part.type) {
+      case "day": {
+        day = Number(part.value);
+        break;
+      }
+      case "era": {
+        era = part.value;
+        break;
+      }
+      case "hour": {
+        hour = Number(part.value);
+        break;
+      }
+      case "minute": {
+        minute = Number(part.value);
+        break;
+      }
+      case "month": {
+        month = Number(part.value);
+        break;
+      }
+      case "second": {
+        second = Number(part.value);
+        break;
+      }
+      case "year": {
+        year = Number(part.value);
+        break;
+      }
+    }
+  }
   return {
-    day: Number(parts.day),
-    hour: Number(parts.hour),
+    day,
+    hour,
     millisecond: date.getUTCMilliseconds(),
-    minute: Number(parts.minute),
-    month: Number(parts.month),
-    second: Number(parts.second),
-    year: parts.era === "BC" ? 1 - year : year,
+    minute,
+    month,
+    second,
+    year: era === "BC" ? 1 - year : year,
   };
 }
 

@@ -118,6 +118,66 @@ describe("构建工具链", { concurrency: true }, () => {
     }
   });
 
+  test("exports 条件键必须保持 types → node? → default 顺序并拒绝意外前置条件", () => {
+    const directory = mkdtempSync(join(tmpdir(), "axutils-entries-order-"));
+    try {
+      mkdirSync(join(directory, "src"));
+      writeFileSync(join(directory, "src/index.ts"), "export {};\n");
+      writeFileSync(join(directory, "src/plain.ts"), "export {};\n");
+      const entry = (stem, extra = {}) => ({
+        // biome-ignore assist/source/useSortedKeys: 条件导出必须先匹配 types，再匹配 default。
+        import: { types: `./dist/${stem}.d.ts`, default: `./dist/${stem}.js`, ...extra.import },
+        // biome-ignore assist/source/useSortedKeys: 条件导出必须先匹配 types，再匹配 default。
+        require: { types: `./dist/${stem}.d.cts`, default: `./dist/${stem}.cjs`, ...extra.require },
+      });
+      const manifest = {
+        exports: {
+          ".": {
+            // biome-ignore assist/source/useSortedKeys: 条件导出必须保持 types -> node -> default 顺序。
+            import: {
+              types: "./dist/index.d.ts",
+              node: "./dist/index.node.mjs",
+              default: "./dist/index.js",
+            },
+            // biome-ignore assist/source/useSortedKeys: 条件导出必须先匹配 types，再匹配 default。
+            require: { types: "./dist/index.d.cts", default: "./dist/index.cjs" },
+          },
+          "./plain": entry("plain"),
+        },
+        name: "@axutils/order-fixture",
+      };
+      const save = () => writeFileSync(join(directory, "package.json"), JSON.stringify(manifest));
+      save();
+      assert.doesNotThrow(() => readPackageEntries(directory));
+
+      // import 条件键乱序（default 前置）会被拒绝。
+      manifest.exports["./plain"].import = {
+        default: "./dist/plain.js",
+        types: "./dist/plain.d.ts",
+      };
+      save();
+      assert.throws(() => readPackageEntries(directory), /import 条件键顺序/u);
+
+      // 意外前置条件（browser）改变解析优先级，直接拒绝。
+      manifest.exports["./plain"].import = entry("plain", {
+        import: { browser: "./dist/plain.browser.js" },
+      }).import;
+      save();
+      assert.throws(() => readPackageEntries(directory), /import 条件键顺序/u);
+
+      // require 条件键缺少 types 或顺序错误同样拒绝。
+      manifest.exports["./plain"] = entry("plain");
+      manifest.exports["./plain"].require = {
+        default: "./dist/plain.cjs",
+        types: "./dist/plain.d.cts",
+      };
+      save();
+      assert.throws(() => readPackageEntries(directory), /require 条件键顺序/u);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   test("入口派生支持 __proto__ 文件名，并拒绝空路径段", () => {
     const directory = mkdtempSync(join(tmpdir(), "axutils-special-entries-"));
     try {

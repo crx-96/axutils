@@ -7,6 +7,20 @@ export function assertObject(value: unknown, message: string): asserts value is 
   }
 }
 
+/**
+ * 校验构造选项单次读取的 axiosInstance 字段并保存同一值。
+ * undefined 时返回调用方默认实例；null 或缺少 request 方法抛 TypeError。
+ * 与原实现一致：axios 实例本身是可调用对象，不限制宿主类型，仅要求 request 方法存在。
+ * 前置 request 方法校验是 value as T 断言的依据。
+ */
+export function resolveAxiosInstance<T>(value: unknown, fallback: T): T {
+  if (value === undefined) return fallback;
+  if (value === null || typeof (value as { request?: unknown }).request !== "function") {
+    throw new TypeError("axiosInstance 必须提供 request 方法");
+  }
+  return value as T;
+}
+
 /** 按 URL、method 的顺序校验必填字段，再浅复制其余自有可枚举选项。 */
 export function snapshotRequestInput<T extends { method: string; url: string }>(
   config: T,

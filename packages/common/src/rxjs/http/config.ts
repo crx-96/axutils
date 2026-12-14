@@ -1,3 +1,11 @@
+import {
+  normalizeCommonFields,
+  normalizeNonNegativeNumber as normalizeNonNegativeNumberWithPolicy,
+  normalizeOptionalTimeout as normalizeOptionalTimeoutWithPolicy,
+  normalizePositiveInteger as normalizePositiveIntegerWithPolicy,
+  pickDefinedFields,
+  validateSignalShape,
+} from "../../internal/http/config.js";
 import { HTTP_METHODS, assertObject, resolveUrl } from "../../internal/http/primitives.js";
 import type {
   HttpClientConfig,
@@ -17,23 +25,21 @@ const DEFAULT_CONFIG: HttpClientConfig = {
   retryNonIdempotent: false,
 };
 
+/** RxJS 客户端保留宽上限与仅校验 aborted 形状的既有契约差异。 */
+const POLICY = {};
+
 /** 只提取同步配置，避免把 Axios 实例意外合并进异步配置对象。 */
-export const getConfigOptions = (options: Partial<HttpClientConfig>): Partial<HttpClientConfig> => {
-  const config: Partial<HttpClientConfig> = {};
-  if (options.baseUrl !== undefined) config.baseUrl = options.baseUrl;
-  if (options.retryCount !== undefined) config.retryCount = options.retryCount;
-  if (options.retryDelay !== undefined) config.retryDelay = options.retryDelay;
-  if (options.timeout !== undefined) config.timeout = options.timeout;
-  if (options.dedupe !== undefined) config.dedupe = options.dedupe;
-  if (options.retryable !== undefined) config.retryable = options.retryable;
-  if (options.retryNonIdempotent !== undefined) {
-    config.retryNonIdempotent = options.retryNonIdempotent;
-  }
-  if (options.cancelOnNoSubscribers !== undefined) {
-    config.cancelOnNoSubscribers = options.cancelOnNoSubscribers;
-  }
-  return config;
-};
+export const getConfigOptions = (options: Partial<HttpClientConfig>): Partial<HttpClientConfig> =>
+  pickDefinedFields(options, [
+    "baseUrl",
+    "retryCount",
+    "retryDelay",
+    "timeout",
+    "dedupe",
+    "retryable",
+    "retryNonIdempotent",
+    "cancelOnNoSubscribers",
+  ] as const);
 
 export const normalizeRequestOptions = (
   options: HttpRequestOptions | undefined,
@@ -44,82 +50,35 @@ export const normalizeRequestOptions = (
 };
 
 export const validateSignal = (signal: unknown): void => {
-  if (signal === undefined) return;
-  if (
-    typeof signal !== "object" ||
-    signal === null ||
-    typeof (signal as { aborted?: unknown }).aborted !== "boolean"
-  ) {
-    throw new TypeError("signal 必须是 AbortSignal");
-  }
+  validateSignalShape(signal, false);
 };
 
-export const normalizePositiveInteger = (
-  value: unknown,
-  fallback: number,
-  name: string,
-): number => {
-  const result = value === undefined ? fallback : value;
-  if (typeof result !== "number" || !Number.isInteger(result) || result < 1) {
-    throw new TypeError(`${name} 必须是大于等于 1 的整数`);
-  }
-  return result;
-};
+export const normalizePositiveInteger = (value: unknown, fallback: number, name: string): number =>
+  normalizePositiveIntegerWithPolicy(value, fallback, name, POLICY);
 
 export const normalizeNonNegativeNumber = (
   value: unknown,
   fallback: number,
   name: string,
-): number => {
-  const result = value === undefined ? fallback : value;
-  if (typeof result !== "number" || !Number.isFinite(result) || result < 0) {
-    throw new TypeError(`${name} 必须是大于等于 0 的有限数字`);
-  }
-  return result;
-};
+): number => normalizeNonNegativeNumberWithPolicy(value, fallback, name, POLICY);
 
-export const normalizeOptionalTimeout = (value: unknown, name: string): number | undefined => {
-  if (value === undefined) return undefined;
-  return normalizeNonNegativeNumber(value, 0, name);
-};
+export const normalizeOptionalTimeout = (value: unknown, name: string): number | undefined =>
+  normalizeOptionalTimeoutWithPolicy(value, name, POLICY);
 
 export const normalizeConfig = (config: Partial<HttpClientConfig>): HttpClientConfig => {
-  const baseUrl = config.baseUrl === undefined ? DEFAULT_CONFIG.baseUrl : config.baseUrl;
-  if (typeof baseUrl !== "string") {
-    throw new TypeError("baseUrl 必须是字符串");
-  }
-
-  const dedupe = config.dedupe === undefined ? DEFAULT_CONFIG.dedupe : config.dedupe;
-  if (typeof dedupe !== "boolean") {
-    throw new TypeError("dedupe 必须是布尔值");
-  }
-
-  const retryable = config.retryable === undefined ? DEFAULT_CONFIG.retryable : config.retryable;
-  if (typeof retryable !== "boolean") {
-    throw new TypeError("retryable 必须是布尔值");
-  }
-
-  const retryNonIdempotent =
-    config.retryNonIdempotent === undefined
-      ? DEFAULT_CONFIG.retryNonIdempotent
-      : config.retryNonIdempotent;
-  if (typeof retryNonIdempotent !== "boolean") {
-    throw new TypeError("retryNonIdempotent 必须是布尔值");
-  }
-
+  const common = normalizeCommonFields(config, DEFAULT_CONFIG);
+  const cancelOnNoSubscribersField = config.cancelOnNoSubscribers;
   const cancelOnNoSubscribers =
-    config.cancelOnNoSubscribers === undefined
+    cancelOnNoSubscribersField === undefined
       ? DEFAULT_CONFIG.cancelOnNoSubscribers
-      : config.cancelOnNoSubscribers;
+      : cancelOnNoSubscribersField;
   if (typeof cancelOnNoSubscribers !== "boolean") {
     throw new TypeError("cancelOnNoSubscribers 必须是布尔值");
   }
 
   const result: HttpClientConfig = {
-    baseUrl,
+    ...common,
     cancelOnNoSubscribers,
-    dedupe,
-    retryable,
     retryCount: normalizePositiveInteger(
       config.retryCount,
       DEFAULT_CONFIG.retryCount,
@@ -130,7 +89,6 @@ export const normalizeConfig = (config: Partial<HttpClientConfig>): HttpClientCo
       DEFAULT_CONFIG.retryDelay,
       "retryDelay",
     ),
-    retryNonIdempotent,
   };
   const timeout = normalizeOptionalTimeout(config.timeout, "timeout");
   if (timeout !== undefined) result.timeout = timeout;

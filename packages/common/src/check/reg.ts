@@ -87,22 +87,10 @@ export const isIpv4 = (value: unknown): value is string =>
 const ID_CARD_WEIGHTS: readonly number[] = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
 
 /**
- * 校验码映射表，索引为前 17 位加权和对 11 取模的结果。
+ * 校验码查表字符串，索引为前 17 位加权和对 11 取模的结果。
  * 注意第 2 位为字母 `X`（代表数值 10）。
  */
-const ID_CARD_CHECK_CODES: readonly string[] = [
-  "1",
-  "0",
-  "X",
-  "9",
-  "8",
-  "7",
-  "6",
-  "5",
-  "4",
-  "3",
-  "2",
-];
+const ID_CARD_CHECK_CODES = "10X98765432";
 
 /**
  * 判断传入值是否为合法的中国大陆 18 位居民身份证号。
@@ -127,12 +115,12 @@ export const isIdCardCn = (value: unknown): value is string => {
   if (typeof value !== "string" || !/^\d{17}[\dXx]$/u.test(value)) {
     return false;
   }
-  // 正则已保证长度和字符集，使用 charCodeAt 与 charAt 读取具体位置。
+  // 正则已保证长度和字符集，使用 charCodeAt 读取具体位置；下标循环避免每调用重建迭代器与元组。
   let sum = 0;
-  for (const [i, weight] of ID_CARD_WEIGHTS.entries()) {
-    sum += (value.charCodeAt(i) - 48) * weight; // '0' 的 charCode 为 48
+  for (let index = 0; index < ID_CARD_WEIGHTS.length; index++) {
+    sum += (value.charCodeAt(index) - 48) * (ID_CARD_WEIGHTS[index] as number); // '0' 的 charCode 为 48
   }
-  return value.charAt(17).toUpperCase() === ID_CARD_CHECK_CODES[sum % 11];
+  return value.charAt(17).toUpperCase() === ID_CARD_CHECK_CODES.charAt(sum % 11);
 };
 
 /**

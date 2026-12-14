@@ -36,11 +36,13 @@ export const findTreePath = <T>(
       continue;
     }
 
-    path.push(next.value);
-    if (matches(next.value)) return path;
+    // next.value 只读取一次；入栈、匹配判断与子节点访问使用同一节点值。
+    const node = next.value;
+    path.push(node);
+    if (matches(node)) return path;
 
     /** 仅未匹配的节点才读取子节点，保留回调调用顺序和提前返回语义。 */
-    const children = getChildren(next.value);
+    const children = getChildren(node);
     if (children != null && !Array.isArray(children)) {
       throw new TypeError("getChildren 必须返回数组、null 或 undefined");
     }

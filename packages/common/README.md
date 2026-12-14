@@ -20,16 +20,23 @@ pnpm add @axutils/common
 
 ## 详细文档
 
-- [UMD 浏览器接入](https://github.com/crx-96/axutils/blob/main/docs/examples/common/umd.md)
-- [类型、格式与运行时检查](https://github.com/crx-96/axutils/blob/main/docs/examples/common/check.md)
-- [对象、JSON、缓存、间隔控制、树路径与 URL 工具](https://github.com/crx-96/axutils/blob/main/docs/examples/common/object.md)
-- [RGB 颜色混合](https://github.com/crx-96/axutils/blob/main/docs/examples/common/color.md)
-- [浏览器与通用环境的摘要、编码转换](https://github.com/crx-96/axutils/blob/main/docs/examples/common/crypto.md)
-- [Axios Promise HTTP](https://github.com/crx-96/axutils/blob/main/docs/examples/common/axios.md)
-- [RxJS HTTP](https://github.com/crx-96/axutils/blob/main/docs/examples/common/rxjs.md)
-- [日期与时间](https://github.com/crx-96/axutils/blob/main/docs/examples/common/date.md)
-- [Node.js 摘要与编码转换](https://github.com/crx-96/axutils/blob/main/docs/examples/common/node/crypto.md)
-- [Node.js 缓存](https://github.com/crx-96/axutils/blob/main/docs/examples/common/node/object.md)
+按领域查找；`./object/*` 的历史子路径名在括号内标注对应入口，链接直达文档对应段落。
+
+| 领域                | 能力                                                                           | 文档                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| 类型守卫与环境      | 类型判断、格式校验、平台判断                                                   | [check.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/check.md#类型判断checktype)                |
+| 函数与并发          | 防抖、节流、动作闸门（`object/timing`）                                        | [object.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/object.md#间隔控制防抖与节流objecttiming) |
+| 对象与树            | `deepClone`、`deepCloneFast`、`findTreePath`（`object/object`、`object/tree`） | [object.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/object.md#深拷贝deepclone)                |
+| JSON 与 URL         | 配置化序列化与解析、query 互转（`object/json`、`object/url`）                  | [object.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/object.md#jsonobjectjson)                 |
+| 缓存（通用）        | `StorageUtils` JSON 存储与过期（`object/storage`）                             | [object.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/object.md#通用缓存objectstorage)          |
+| 缓存（Node 进程内） | 原引用存储，不跨进程持久化                                                     | [node/object.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/node/object.md)                      |
+| 颜色                | RGB 混色                                                                       | [color.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/color.md)                                  |
+| 加密与编码          | 浏览器与通用环境的摘要、Hex/Base64                                             | [crypto.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/crypto.md)                                |
+| 加密与编码（Node）  | 原生 `node:crypto` 后端                                                        | [node/crypto.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/node/crypto.md)                      |
+| 日期与时间          | 日历、时长与时区                                                               | [date.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/date.md)                                    |
+| HTTP（Promise）     | Axios 客户端、取消与去重                                                       | [axios.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/axios.md)                                  |
+| HTTP（RxJS）        | Observable 客户端与订阅生命周期                                                | [rxjs.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/rxjs.md)                                    |
+| UMD 浏览器接入      | 全局名 `AxutilsCommon`                                                         | [umd.md](https://github.com/crx-96/axutils/blob/main/docs/examples/common/umd.md)                                      |
 
 ## 仓库
 

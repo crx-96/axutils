@@ -1,6 +1,6 @@
 {
   "name": "@axutils/common",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "axutils 的公共工具子包",
   "homepage": "https://github.com/crx-96/axutils/tree/main/packages/common#readme",
   "bugs": {
@@ -243,12 +243,15 @@
     "README.md"
   ],
   "scripts": {
+    "bench": "node ./scripts/bench.mjs",
     "build": "node ./scripts/build.mjs",
     "check:dist": "pnpm build && pnpm test:dist",
+    "check-size": "node ./scripts/check-size.mjs",
     "publint": "publint run . --pack npm",
     "test": "vitest run",
     "test:browser": "node ./scripts/test-browser.mjs",
     "test:consumer": "node ./scripts/test-consumer.mjs",
+    "test:coverage:check": "node ./scripts/check-coverage.mjs",
     "test:dist": "node ./scripts/test-dist.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
@@ -257,7 +260,6 @@
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
     "rxjs": "^7.8.2",
-    "safe-stable-stringify": "^3.0.1",
     "spark-md5": "^3.0.2"
   },
   "peerDependencies": {
@@ -265,7 +267,6 @@
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
     "rxjs": "^7.8.2",
-    "safe-stable-stringify": "^3.0.0",
     "spark-md5": "^3.0.2"
   },
   "peerDependenciesMeta": {
@@ -279,9 +280,6 @@
       "optional": true
     },
     "rxjs": {
-      "optional": true
-    },
-    "safe-stable-stringify": {
       "optional": true
     },
     "spark-md5": {

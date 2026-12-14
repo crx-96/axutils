@@ -150,6 +150,16 @@ export function resolveRequestHeaders(
   formatNames = true,
 ): RawAxiosRequestHeaders {
   const methodGroup = method.toLowerCase();
+  // 请求头与转换全空时只快照一次默认头：空则直接返回，非空跳过 requested/transformed 的空分配；
+  // 快照对原型继承 getter 只读取一次，与完整路径保持同一次读取契约。
+  if (headers === undefined && transform === undefined) {
+    const defaultSource = snapshotHeaderGroups(defaults, methodGroup);
+    if (defaultSource === undefined || Object.keys(defaultSource).length === 0) {
+      return {};
+    }
+    const expandedResult = expandHeaderGroups(defaultSource, methodGroup);
+    return copyHeaders(expandedResult.normalize(formatNames));
+  }
   // 先处理当前请求并运行回调，保持回调看不到实例默认值、请求级值始终优先的公开契约。
   const headerSnapshot = snapshotHeaderGroups(headers, methodGroup);
   const requested = expandHeaderGroups(headerSnapshot, methodGroup);

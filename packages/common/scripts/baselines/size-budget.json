@@ -1,0 +1,19 @@
+{
+  "budgets": {
+    ".": 11113,
+    "./axios/http": 9411,
+    "./check/reg": 530,
+    "./check/type": 2886,
+    "./color/rgb": 1016,
+    "./crypto/convert": 1608,
+    "./crypto/md5": 2937,
+    "./date": 7157,
+    "./node": 4535,
+    "./object/json": 2101,
+    "./object/object": 1479,
+    "./object/url": 760,
+    "./rxjs/http": 10372,
+    "./umd": 67396
+  },
+  "note": "体积预算上限（gzip 字节，可达集合口径）：当前实测值，只降不升；正式预算待 CI 冻结基线后复核。入口键与 check-size.mjs 输出一致。T18 单源化后重设：./umd 67388→67396（key-resolver 模块注册 +8B），./node 5181→4535、\".\" 11202→11113 随实际缩减收紧。"
+}

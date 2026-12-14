@@ -1,7 +1,10 @@
 import { createContext, runInContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-import { deepClone as deepCloneFromEntry } from "../../src/index";
-import { deepClone } from "../../src/object/object";
+import {
+  deepCloneFast as deepCloneFastFromEntry,
+  deepClone as deepCloneFromEntry,
+} from "../../src/index";
+import { deepClone, deepCloneFast } from "../../src/object/object";
 
 describe("object/object", () => {
   it("从主入口导出同一个方法", () => {
@@ -426,5 +429,141 @@ describe("object/object", () => {
     expect(cloned instanceof RegExp).toBe(false);
     expect(Object.getPrototypeOf(cloned)).toBe(Object.prototype);
     expect(Reflect.has(cloned, "lastIndex")).toBe(false);
+  });
+});
+
+describe("object/object · deepCloneFast", () => {
+  it("常规嵌套数据克隆与 deepClone 结果一致且解除引用", () => {
+    const source = {
+      date: new Date(1234),
+      list: [1, { nested: "a" }, true],
+      map: new Map([["k", { deep: 2 }]]),
+      regex: /pattern/gi,
+      set: new Set([{ item: 3 }]),
+      value: 1,
+    };
+    const clone = deepCloneFast(source);
+
+    expect(clone).toEqual(deepClone(source));
+    expect(clone).not.toBe(source);
+    expect(clone.list).not.toBe(source.list);
+    expect(clone.list[1]).not.toBe(source.list[1]);
+    expect(clone.date).toBeInstanceOf(Date);
+    expect(clone.map.get("k")).not.toBe(source.map.get("k"));
+    expect([...clone.set][0]).not.toBe([...source.set][0]);
+    expect(clone.regex.flags).toBe("gi");
+  });
+
+  it("保留循环引用与共享引用还原", () => {
+    const source: Record<string, unknown> = { name: "root" };
+    const shared = { id: 1 };
+    source.self = source;
+    source.sharedA = shared;
+    source.sharedB = shared;
+
+    const clone = deepCloneFast(source);
+
+    expect(clone.self).toBe(clone);
+    expect(clone.sharedA).toBe(clone.sharedB);
+    expect(clone.sharedA).not.toBe(shared);
+  });
+
+  it("稀疏数组与含附加属性的数组回退后保留空洞语义", () => {
+    const source: unknown[] = new Array(3);
+    source[2] = "tail";
+
+    const clone = deepCloneFast(source);
+
+    expect(clone).toEqual(deepClone(source));
+    expect(clone.length).toBe(3);
+    expect(0 in clone).toBe(false);
+    expect(clone[2]).toBe("tail");
+  });
+
+  it("__proto__ 数据键不触发原型访问器，Symbol 键保持可枚举", () => {
+    const metadata = Symbol("metadata");
+    const source: Record<PropertyKey, unknown> = { normal: 1 };
+    Object.defineProperty(source, "__proto__", {
+      configurable: true,
+      enumerable: true,
+      value: { injected: true },
+      writable: true,
+    });
+    Object.defineProperty(source, metadata, { enumerable: true, value: { meta: 2 } });
+
+    const clone = deepCloneFast(source);
+
+    expect(Object.getPrototypeOf(clone)).toBe(Object.prototype);
+    expect(Object.getOwnPropertyDescriptor(clone, "__proto__")?.value).toEqual({ injected: true });
+    expect(clone[metadata]).toEqual({ meta: 2 });
+    expect(clone.normal).toBe(1);
+  });
+
+  it.each([
+    [
+      "class 实例",
+      () => {
+        class Box {
+          value = 1;
+        }
+        return new Box() as object;
+      },
+    ],
+    ["跨 Realm 字面量", () => runInContext("({ a: 1 })", createContext({})) as object],
+    ["含附加属性的数组", () => Object.assign([1, 2, 3] as unknown[], { extra: "x" })],
+    [
+      "length 被手动调大的数组",
+      () => {
+        const array = Object.assign([1, 2, 3] as unknown[], { extra: "x" });
+        Object.defineProperty(array, "length", { value: 4 });
+        return array;
+      },
+    ],
+  ])("%s 回退 deepClone 严格语义", (_name, create) => {
+    const source = create();
+    const clone = deepCloneFast(source);
+    expect(clone).toEqual(deepClone(source));
+  });
+
+  it("原型被改回 Object.prototype 的 Date 按普通对象复制（边界语义与 deepClone 不同）", () => {
+    const date = new Date(5678);
+    Object.setPrototypeOf(date, Object.prototype);
+
+    const clone = deepCloneFast(date);
+
+    // deepClone 会按内部槽克隆为 Date；fast 按直接原型判型只复制可枚举属性。
+    expect(clone).not.toEqual(deepClone(date));
+    expect(clone).toEqual({});
+    expect(clone).not.toBeInstanceOf(Date);
+  });
+
+  it("原型被替换为 Date.prototype 的伪装对象回退完整分类", () => {
+    const disguised = Object.setPrototypeOf({ value: 1 }, Date.prototype);
+
+    const clone = deepCloneFast(disguised);
+
+    expect(clone).toBe(disguised);
+    expect(deepClone(disguised)).toBe(disguised);
+  });
+
+  it("Date 分支的枚举 getter 异常原样传播且不缓存残缺副本", () => {
+    const date = new Date(1234);
+    Object.defineProperty(date, "boom", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        throw new RangeError("枚举 getter 失败");
+      },
+    });
+
+    expect(() => deepCloneFast(date)).toThrow(RangeError);
+    expect(() => deepClone(date)).toThrow(RangeError);
+  });
+
+  it("入口根 . 重新导出 deepCloneFast", () => {
+    const source = { a: [1] };
+    const clone = deepCloneFastFromEntry(source);
+    expect(clone).toEqual({ a: [1] });
+    expect(clone.a).not.toBe(source.a);
   });
 });

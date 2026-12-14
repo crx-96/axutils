@@ -5,9 +5,9 @@ import type { ResolvedRequest } from "./types.js";
 /** Promise 调用仅在共享传输地址和重试行为都一致时共用进行中请求。 */
 export function getDedupeKey<D>(
   request: ResolvedRequest<D> & { headers: RawAxiosRequestHeaders },
-  transportIdentity: string | undefined,
+  describeTransportDefaults: (() => string | undefined) | undefined,
 ): string | undefined {
-  return serializeRequestIdentity(request, transportIdentity, {
+  return serializeRequestIdentity(request, describeTransportDefaults, {
     method: request.method,
     retryable: request.retryable,
     retryCount: request.retryCount,

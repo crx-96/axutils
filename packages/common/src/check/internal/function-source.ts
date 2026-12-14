@@ -9,17 +9,21 @@ const skipWhitespaceAndComments = (source: string, start: number): number => {
 
   // 连续跳过空白和相邻注释，遇到第一个语法字符就交回外层扫描器。
   while (index < source.length) {
-    const char = source.charAt(index);
-    const next = source[index + 1];
+    const code = source.charCodeAt(index);
+    const nextCode = source.charCodeAt(index + 1);
 
-    // 空白自身不参与函数声明头部结构。
-    if (/\s/.test(char)) {
+    // ASCII 空白快路径，与 /\s/ 的 ASCII 子集一致；高位码元再走正则覆盖 Unicode 空白。
+    if (code === 0x20 || (code >= 0x09 && code <= 0x0d)) {
+      index += 1;
+      continue;
+    }
+    if (code > 0x7f && /\s/.test(source[index] as string)) {
       index += 1;
       continue;
     }
 
     // 块注释中的括号、引号等都不参与源码结构，只查找闭合标记。
-    if (char === "/" && next === "*") {
+    if (code === 0x2f && nextCode === 0x2a) {
       index += 2;
 
       while (index < source.length && !(source[index] === "*" && source[index + 1] === "/")) {
@@ -35,10 +39,15 @@ const skipWhitespaceAndComments = (source: string, start: number): number => {
     }
 
     // 行注释跳到下一个换行，再由外层循环继续处理空白或其他注释。
-    if (char === "/" && next === "/") {
+    if (code === 0x2f && nextCode === 0x2f) {
       index += 2;
 
-      while (index < source.length && !/[\n\r\u2028\u2029]/u.test(source.charAt(index))) {
+      while (index < source.length) {
+        const lineCode = source.charCodeAt(index);
+        // U+2028/U+2029 是单个码元的行终止符，其余换行只可能是 ASCII。
+        if (lineCode === 0x0a || lineCode === 0x0d || lineCode === 0x2028 || lineCode === 0x2029) {
+          break;
+        }
         index += 1;
       }
 
@@ -73,6 +82,25 @@ const readIdentifierEnd = (source: string, start: number): number | undefined =>
   let first = true;
 
   while (index < source.length) {
+    const code = source.charCodeAt(index);
+
+    // ASCII 字母、数字、$、_ 快路径：跳过逐码点 fromCodePoint 与正则调用；
+    // 转义反斜杠与其余码元交回完整逻辑处理。
+    if (code <= 0x7f) {
+      const asciiIdentifier =
+        (code >= 0x41 && code <= 0x5a) ||
+        (code >= 0x61 && code <= 0x7a) ||
+        code === 0x24 ||
+        code === 0x5f ||
+        (!first && code >= 0x30 && code <= 0x39);
+      if (!asciiIdentifier && code !== 0x5c) break;
+      if (asciiIdentifier) {
+        first = false;
+        index += 1;
+        continue;
+      }
+    }
+
     const codePoint = source.codePointAt(index) as number;
     let character = String.fromCodePoint(codePoint);
     let end = index + character.length;

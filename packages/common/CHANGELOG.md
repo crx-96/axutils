@@ -1,5 +1,12 @@
 # @axutils/common
 
+## 3.4.0
+
+### Minor Changes
+
+- 新增 `deepCloneFast`，可从根入口或 `@axutils/common/object/object` 导入，为普通对象和密集数组等常见数据提供快速深拷贝，保留共享引用和循环引用。
+- 移除 `safe-stable-stringify` 可选依赖。使用 `object/json` 无需安装第三方依赖，使用 Axios 或 RxJS HTTP 客户端时也无需再安装该包。
+
 ## 3.3.0
 
 ### Minor Changes

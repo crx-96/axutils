@@ -35,8 +35,8 @@ export function toEpochMilliseconds(value: number): number {
   if (!Number.isInteger(value)) {
     invalid("epoch 毫秒必须是有限整数");
   }
-  // 有限整数仍可能超出 Date 可表示范围，不能让无效结果流入后续格式化或比较。
-  if (!Number.isFinite(new Date(value).getTime())) {
+  // 有限整数仍可能超出 Date 可表示范围（±8.64e15 毫秒），零对象分配直接判断边界。
+  if (Math.abs(value) > 8_640_000_000_000_000) {
     invalid("epoch 毫秒超出 Date 可表示范围");
   }
   return value === 0 ? 0 : value;

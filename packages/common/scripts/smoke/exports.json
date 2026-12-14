@@ -10,6 +10,7 @@
     "createActionGate",
     "debounce",
     "deepClone",
+    "deepCloneFast",
     "findTreePath",
     "isArray",
     "isArrowFunction",
@@ -119,7 +120,7 @@
     "jsonStringify",
     "jsonStringifySafe"
   ],
-  "./object/object": ["deepClone"],
+  "./object/object": ["deepClone", "deepCloneFast"],
   "./object/storage": ["StorageUtils"],
   "./object/timing": ["createActionGate", "debounce", "throttle"],
   "./object/tree": ["findTreePath"],

@@ -6,6 +6,15 @@
 
 - [@axutils/common](./packages/common/README.md)
 
+## 功能领域导航
+
+`@axutils/common` 按领域组织的完整导航见 [common 包 README](./packages/common/README.md#详细文档)；常用直达：
+
+- 类型守卫与环境（类型判断、格式校验、平台判断）：[check.md](./docs/examples/common/check.md)
+- 对象与树、JSON 与 URL、缓存、函数与并发：[object.md](./docs/examples/common/object.md)
+- 日期与时间：[date.md](./docs/examples/common/date.md)
+- HTTP（Promise / RxJS）：[axios.md](./docs/examples/common/axios.md)、[rxjs.md](./docs/examples/common/rxjs.md)
+
 ## 文档
 
 - [开发与验证](./docs/development.md)

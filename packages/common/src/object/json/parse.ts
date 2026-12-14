@@ -65,16 +65,17 @@ const postProcess = <T>(
       continue;
     }
 
-    // 值来自 JSON.parse，对象只含可枚举数据字段；按选项排列键并移除 null 字段。
-    let keys = Object.keys(task.source);
+    // 值来自 JSON.parse，对象只含可枚举数据字段；按选项排列键并在单次遍历中过滤 null 字段。
+    const keys = Object.keys(task.source);
     if (comparator !== null) {
       keys.sort(comparator);
     }
-    if (filterNullish) {
-      keys = keys.filter((key) => task.source[key] !== null);
-    }
 
     for (const key of keys) {
+      // 过滤发生在排序之后，保持先排序后过滤的既有语义。
+      if (filterNullish && task.source[key] === null) {
+        continue;
+      }
       // 使用数据属性定义，避免 `__proto__` 触发 Object.prototype 上的访问器并改变结果原型。
       Object.defineProperty(task.target, key, {
         configurable: true,
@@ -92,7 +93,7 @@ const postProcess = <T>(
  * JSON 反序列化方法。
  *
  * 先用原生 `JSON.parse` 解析，再按配置项对结果做后处理（key 排序、过滤 null 字段）。
- * 反序列化不依赖 `safe-stable-stringify`，纯原生实现。
+ * 纯原生实现，无第三方依赖。
  *
  * **FastPath**：未传入配置时直接调用原生 `JSON.parse`，性能与原生一致。
  *

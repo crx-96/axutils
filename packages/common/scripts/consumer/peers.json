@@ -1,6 +1,6 @@
 {
   ".": [],
-  "./axios/http": ["axios", "safe-stable-stringify", "spark-md5"],
+  "./axios/http": ["axios"],
   "./check/platform": [],
   "./check/reg": [],
   "./check/type": [],
@@ -12,11 +12,11 @@
   "./node/crypto/convert": [],
   "./node/crypto/md5": [],
   "./node/object/storage": [],
-  "./object/json": ["safe-stable-stringify"],
+  "./object/json": [],
   "./object/object": [],
   "./object/storage": [],
   "./object/timing": [],
   "./object/tree": [],
   "./object/url": [],
-  "./rxjs/http": ["axios", "rxjs", "safe-stable-stringify", "spark-md5"]
+  "./rxjs/http": ["axios", "rxjs"]
 }
